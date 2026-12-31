@@ -56,6 +56,37 @@ class MedicationTests(unittest.TestCase):
         self.assertEqual(self.profile.read_bytes(),before)
         self.assertEqual(self.home.answer("Don't read my reminders.",lambda:False),'Okay.')
 
+    def test_ordinary_scheduling_and_lost_items_are_not_treatment_questions(self):
+        # "another", "early", "skip", "instead" and "double" are ordinary
+        # scheduling words when no medicine is named.
+        for q in ('Set another reminder for 5 pm', 'Add another reminder to call Maria',
+                  'Remind me early tomorrow to call the bank', 'Skip the reminder for today',
+                  'Remind me to water the plants instead', 'Double check my reminders',
+                  '¿Puedo poner un recordatorio para las cinco?', '¿Podría ver mis recordatorios?',
+                  'Set a reminder for my medication at 8 pm'):
+            with self.subTest(q=q):
+                self.assertIsNone(guard(q))
+        # Asking where a physical thing is goes to the object finder.
+        for q in ('Where are my pills?', 'Where is my medicine?', 'Have you seen my pills?', 'I lost my pills',
+                  'Where did I put my tablets?', 'Where are my painkillers?', '¿Dónde están mis pastillas?',
+                  '¿Dónde dejé mi medicina?', 'मेरी दवा कहाँ है?'):
+            with self.subTest(q=q):
+                self.assertIsNone(guard(q))
+
+    def test_the_same_words_next_to_a_medicine_or_a_dose_are_still_refused(self):
+        for q in ('Remind me to take another pill at five', 'Can I take my pills early?',
+                  'Should I skip my medication reminder?', 'Is another pill okay?',
+                  'Can I take two instead of one, per my reminder?', 'Should I double up on my reminder dose?',
+                  'How often should I take what is on my schedule?',
+                  'Where are my pills? Should I take two?', 'Where are my pills, my head hurts',
+                  'Where can I get stronger pills?', 'What are my pills for?', 'Tell me about my medication'):
+            with self.subTest(q=q):
+                self.assertIn('pharmacist',guard(q))
+        for q in ('¿Debo tomar algo según mi recordatorio?', '¿Puedo tomarla ahora según el recordatorio?',
+                  '¿Puedo saltarme la pastilla de hoy?', '¿Puedo mezclar lo que dice mi recordatorio?'):
+            with self.subTest(q=q):
+                self.assertIn('farmacéutico',guard(q))
+
     def test_other_tasks_and_open_safety_check_take_priority(self):
         for q in ('What is two plus three?', 'Can I take a picture?', 'Find my medicine bottle',
                   'Read the letter', 'What time is it?', 'How much is a stamp?',

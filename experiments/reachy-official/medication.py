@@ -14,11 +14,25 @@ MEDICINE = re.compile(
     r"|दवा|गोली|खुराक", re.I)
 DECISION = re.compile(
     r"\b(?:dosages?|doses?|dosis|how (?:much|many|often)|recommend\w*|prescrib\w*|"
-    r"safe|interact(?:ions?|s)?|side effects?|mix|double|skip|instead|early|another|"
+    r"safe|interact(?:ions?|s)?|side effects?|mix|"
     r"(?:can|could|may|should|shall|do|would) (?:i|we|he|she|they) (?:still |also )?"
     r"(?:take|give|combine|start|stop taking|use|try|switch|increase|decrease)|"
-    r"puedo|debo|deber[ií]a|podr[ií]a|recomiend\w*|mezclar|combinar|tomar ahora)\b"
+    r"recomiend\w*|mezclar|combinar|tomar ahora)\b"
     r"|खुराक|क्या लूँ|ले सकत", re.I)
+# These words are a treatment question only next to a medicine. On their own
+# they are ordinary scheduling: "set another reminder", "can I add a reminder".
+WITH_MEDICINE = re.compile(
+    r"\b(?:double|skip|instead|early|another|puedo|debo|deber[ií]a|podr[ií]a)\b", re.I)
+# A Spanish "can I / should I" with no medicine named is still a treatment
+# question when it is about taking or combining something.
+TREATMENT_VERB = re.compile(
+    r"\b(?:puedo|debo|deber[ií]a|podr[ií]a)\b.*\b(?:tomar\w*|mezclar\w*|combinar\w*|usar\w*|"
+    r"dejar de|aumentar\w*|reducir\w*|saltar\w*)", re.I)
+# Asking where a physical thing is, with no question about taking it.
+LOCATE = re.compile(
+    r"\b(?:find|look for|locate|buscar|read|label|letter|bottle|leer|etiqueta|"
+    r"where (?:is|are|did i (?:put|leave|keep))|have you seen|(?:lost|misplaced|dropped) my|"
+    r"d[oó]nde (?:est[aá]n?|dej[eé]|puse))\b|कहाँ|कहां", re.I)
 SYMPTOM = re.compile(
     r"\b(?:headaches?|fever|migraine|pain|hurts?|hurting|ache|aching|sore|sick|symptoms?|"
     r"dolor|duele|fiebre|migraña|síntomas?)\b|दर्द|बुखार", re.I)
@@ -52,12 +66,14 @@ def guard(question):
     if TAKE.search(q) or (SYMPTOM.search(q) and
             (medication or schedule or re.search(r'\b(take|relief|treat|try|tomar|aliviar)\b',q))):
         return boundary(q)
-    if (medication or schedule) and DECISION.search(q) and not (
+    if (medication or schedule) and (DECISION.search(q) or TREATMENT_VERB.search(q)) and not (
             schedule and re.search(r'\bhow many (?:medication )?reminders\b',q)):
+        return boundary(q)
+    if medication and WITH_MEDICINE.search(q):
         return boundary(q)
     if medication and not schedule:
         # Reading print and locating a physical object may mention medicine.
-        if re.search(r'\b(find|look for|locate|buscar|read|label|letter|bottle|leer|etiqueta)\b',q):
+        if LOCATE.search(q):
             return None
         return boundary(q)
     return None
