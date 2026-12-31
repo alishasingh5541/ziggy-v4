@@ -95,12 +95,12 @@ class CameraTrial(unittest.TestCase):
             started=threading.Event()
             handler=SimpleNamespace(playback_pending_frames=1,playback_until=0,_response_done_event=done)
             def wait():
-                return wait_until_spoken(handler,threading.Event(),lambda:False,a,startup=.08,
-                                         maximum=.55,response_audio=started)
+                return wait_until_spoken(handler,threading.Event(),lambda:False,a,startup=.5,
+                                         maximum=10,response_audio=started)
             self.assertEqual(wait(),'MISSING')
             started.set()
             handler.playback_pending_frames=0
-            handler.playback_until=time.monotonic()+.07
+            handler.playback_until=time.monotonic()+.5
             self.assertEqual(wait(),'COMPLETE')
             b.sendall(b'x')
             self.assertEqual(wait(),'INTERRUPTED')

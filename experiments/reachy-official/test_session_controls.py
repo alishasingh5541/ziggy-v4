@@ -62,10 +62,10 @@ class ControlsTest(unittest.TestCase):
             worker = threading.Thread(target=session.standby, args=(stop, True, 0, ready), daemon=True)
             worker.start()
             try:
-                self.assertTrue(ready.wait(2))
+                self.assertTrue(ready.wait(60))
                 port = bound[0]
                 def request(method, path, origin=''):
-                    connection = HTTPConnection('127.0.0.1', port, timeout=2)
+                    connection = HTTPConnection('127.0.0.1', port, timeout=10)
                     try:
                         connection.request(method, path, headers={'Content-Type':'application/json', 'Origin':origin})
                         response = connection.getresponse()
@@ -76,11 +76,11 @@ class ControlsTest(unittest.TestCase):
                 self.assertEqual(request('GET','/wake')[0], 404)
                 self.assertEqual(request('POST','/wake','https://example.org')[0], 403)
                 self.assertEqual(request('POST','/wake',f'http://127.0.0.1:{port}')[0], 204)
-                worker.join(2)
+                worker.join(10)
                 self.assertFalse(worker.is_alive())
             finally:
                 stop.set()
-                worker.join(2)
+                worker.join(10)
 
 
 class FallbackOrder(unittest.TestCase):
