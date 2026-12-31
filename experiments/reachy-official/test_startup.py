@@ -165,4 +165,69 @@ class HandoffTest(unittest.TestCase):
             ready.assert_not_called()
 
 
+class FallbackTest(unittest.TestCase):
+    """What the launcher starts next after a session fails. No process is started."""
+    def launch(self, saved, sessions):
+        from unittest.mock import MagicMock, patch
+        import run
+        started=[]
+        steps=iter(sessions)
+        def session(*_):
+            started.append((run.os.environ['ZIGGY_VISION'],run.os.environ['ZIGGY_RECOGNIZER'],
+                            run.STAND_IN in run.os.environ))
+            run.greeted.clear()
+            outcome=next(steps)
+            if outcome in ('crash after greeting','ends'):
+                run.remember_working_selection()
+                run.greeted.set()
+            if outcome=='ends':
+                return None
+            raise RuntimeError('An app exited')
+        with (tempfile.TemporaryDirectory() as folder,
+              patch.object(run,'LOCAL',Path(folder)), patch.dict(run.os.environ),
+              patch.object(run.controls,'saved',return_value=dict(saved)),
+              patch.object(run.controls,'save') as save,
+              patch.object(run.recovery,'Desktop',MagicMock()), patch.object(run.recovery,'restore_choices'),
+              patch.object(run,'run',side_effect=session), patch.object(run,'mark') as mark,
+              patch.object(run,'stop') as stop, patch.object(run.signal,'signal'),
+              patch.object(sys,'argv',['run.py','--login'])):
+            run.os.environ.pop(run.STAND_IN,None)
+            stop.wait.return_value=stop.is_set.return_value=False
+            run.main()
+            run.greeted.clear()
+            return started,[call.args[1] for call in save.call_args_list],[call.args[0] for call in mark.call_args_list]
+
+    def test_crash_after_a_healthy_start_keeps_the_chosen_recognizer(self):
+        hindi=dict(vision='gemma12',conversation='gemma12',recognizer='whisper')
+        started,saved,marks=self.launch(hindi,['crash after greeting','crash after greeting','ends'])
+        self.assertEqual(started,[('gemma12','whisper',False)]*3)
+        self.assertTrue(all(choice['recognizer']=='whisper' for choice in saved))
+        self.assertNotIn('model unavailable, restoring Gemma',marks)
+        self.assertEqual(marks.count('waiting to retry'),2)
+
+    def test_alternate_model_that_cannot_start_falls_back_and_keeps_the_recognizer(self):
+        chosen=dict(vision='cosmos',conversation='gemma12',recognizer='whisper')
+        started,saved,marks=self.launch(chosen,['never greets','ends'])
+        self.assertEqual(started,[('cosmos','whisper',False),('gemma12','whisper',False)])
+        self.assertEqual([(c['vision'],c['recognizer']) for c in saved],[('gemma12','whisper')])
+        self.assertIn('model unavailable, restoring Gemma',marks)
+
+    def test_recognizer_that_cannot_start_gets_a_stand_in_that_is_never_saved(self):
+        chosen=dict(vision='cosmos',conversation='gemma12',recognizer='whisper')
+        started,saved,marks=self.launch(
+            chosen,['never greets','never greets','crash after greeting','ends'])
+        self.assertEqual(started,[('cosmos','whisper',False),('gemma12','whisper',False),
+                                  ('gemma12','parakeet',True),
+                                  # The stand-in ran one session. The chosen recognizer is tried again.
+                                  ('gemma12','whisper',False)])
+        self.assertIn('speech recognizer unavailable, using Parakeet for now',marks)
+        self.assertEqual([c['recognizer'] for c in saved],['whisper'])
+
+    def test_default_selection_has_nothing_to_fall_back_to(self):
+        import session_controls as controls
+        started,saved,marks=self.launch(controls.DEFAULT,['never greets','never greets','ends'])
+        self.assertEqual(started,[('gemma12','parakeet',False)]*3)
+        self.assertEqual(marks.count('waiting to retry'),2)
+
+
 if __name__=='__main__':unittest.main()

@@ -83,5 +83,25 @@ class ControlsTest(unittest.TestCase):
                 worker.join(2)
 
 
+class FallbackOrder(unittest.TestCase):
+    def test_models_fall_back_first_and_the_recognizer_is_kept(self):
+        chosen=dict(vision='cosmos',conversation='balanced',recognizer='whisper_hi')
+        self.assertEqual(session.fallback(chosen,set()),
+                         ('models',dict(vision='gemma12',conversation='gemma12',recognizer='whisper_hi')))
+        self.assertEqual(chosen['vision'],'cosmos')  # the caller's selection is not changed in place
+
+    def test_recognizer_is_given_up_last_and_only_once(self):
+        chosen=dict(session.DEFAULT,recognizer='whisper')
+        self.assertEqual(session.fallback(chosen,set()),('recognizer',dict(session.DEFAULT,recognizer='parakeet')))
+        self.assertEqual(session.fallback(dict(vision='cosmos',conversation='gemma12',recognizer='whisper'),{'models'}),
+                         ('recognizer',dict(vision='cosmos',conversation='gemma12',recognizer='parakeet')))
+        self.assertIsNone(session.fallback(chosen,{'recognizer'}))
+
+    def test_nothing_is_left_for_the_default_selection(self):
+        self.assertIsNone(session.fallback(session.DEFAULT,set()))
+        self.assertIsNone(session.fallback(dict(session.DEFAULT,recognizer='parakeet'),set()))
+        self.assertIsNone(session.fallback(dict(vision='cosmos',conversation='gemma12'),{'models'}))
+
+
 if __name__ == '__main__':
     unittest.main()
