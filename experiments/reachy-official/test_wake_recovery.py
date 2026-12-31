@@ -13,6 +13,9 @@ import run
 import wake_recovery as recovery
 import session_controls as controls
 
+# These tests start the launcher in login mode. It must not use this Mac's real speaker.
+os.environ['ZIGGY_STATUS_VOICE']='0'
+
 
 class WakeTests(unittest.TestCase):
     def setUp(self):

@@ -19,6 +19,7 @@ import wave
 from run import HERE, ROBOT, VLM, options
 from camera_health import CameraHealth, GAP, spoken_warning
 from coverage import Coverage, message as coverage_message, quiet_hours
+import status_voice
 
 
 def report(name):
@@ -531,6 +532,50 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                 report('COVERAGE_NOTICE_FAILED')
                 stopping.wait(5)
 
+    def say_time_off():
+        """After an unplanned stop, say once how long Ziggy was off. See status_voice.py."""
+        if status_voice.off_since() is None:
+            return
+        attempts=0
+        idle=0
+        while not stopping.wait(1):
+            if not stream._asyncio_loop or not handler.connection:
+                continue
+            def busy():
+                return bool(stopping.is_set() or incident or dashboard.reading or dashboard.searching
+                            or dashboard.quiet)
+            if (busy() or handler.playback_pending_frames or handler.playback_until>time.monotonic()
+                    or not handler._response_done_event.is_set()):
+                idle=0
+                continue
+            # Wait for a few quiet seconds, so the greeting is not talked over.
+            idle+=1
+            if idle<status_voice.SETTLE:
+                continue
+            if quiet_hours():
+                report('STATUS_BACK_QUIET')
+                return
+            off=status_voice.off_since()
+            if off is None:
+                return
+            try:
+                locale=spoken_locale()
+                audio=notice_samples(status_voice.message('back',locale,off),locale)
+                if not audio or busy():
+                    continue
+                task=asyncio.run_coroutine_threadsafe(
+                    announce(handler,dict(reminder=True),audio,busy),stream._asyncio_loop)
+                if task.result(25):
+                    report('STATUS_BACK_SPOKEN')
+                    return
+                idle=0
+            except Exception:
+                attempts+=1
+                report('STATUS_BACK_FAILED')
+                if attempts>=3:
+                    return
+                stopping.wait(5)
+
     def page_cue(locale,cancelled):
         if cancelled() or not dashboard.reading:
             return
@@ -571,7 +616,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
         threading.Thread(target=read_requests, name='Page-reader', daemon=True,
                          args=(sock,dashboard,manager,robot,stopping,lambda:incident,handler,replies.put)).start()
 
-    for job in (forward_controls,capture,receive,notices,watch_camera,watch_coverage):
+    for job in (forward_controls,capture,receive,notices,watch_camera,watch_coverage,say_time_off):
         threading.Thread(target=job,daemon=True).start()
     if onboard:
         threading.Thread(target=robot.monitor_motion, name='Reachy-mode-changes', daemon=True,

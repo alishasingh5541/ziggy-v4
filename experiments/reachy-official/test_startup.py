@@ -3,6 +3,9 @@ from pathlib import Path
 import hashlib,io,json,os,plistlib,subprocess,sys,tarfile,tempfile,unittest
 from activate import RECEIVER
 
+# These tests start the launcher in login mode. It must not use this Mac's real speaker.
+os.environ['ZIGGY_STATUS_VOICE']='0'
+
 
 class SwitchTest(unittest.TestCase):
     def setUp(self):

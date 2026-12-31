@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.request
 import uuid
+import status_voice
 import wake_recovery as recovery
 
 HERE = Path(__file__).resolve().parent
@@ -52,7 +53,7 @@ def options():
                REALTIME_TRANSCRIPTION_LANGUAGE='auto', GESTURES_ENABLED='false',
                NO_PROXY=f'localhost,127.0.0.1,{ROBOT}')
     for key in ('NATIVE_ZIGGY_START_MUTED','NATIVE_ZIGGY_PAUSED','NATIVE_ZIGGY_FOLLOW',
-                recovery.RUN,'ZIGGY_VISION','ZIGGY_CONVERSATION','ZIGGY_RECOGNIZER'):
+                recovery.RUN,'ZIGGY_VISION','ZIGGY_CONVERSATION','ZIGGY_RECOGNIZER',status_voice.OFF_SINCE):
         if key in os.environ:env[key]=os.environ[key]
     if (HERE/'login.json').is_file():
         env['ZIGGY_DATA_DIR']=str(Path.home()/'Library/Application Support/Ziggy/vlm/data')
@@ -97,6 +98,10 @@ class DeviceInUse(RuntimeError):
 
 class Reconnect(RuntimeError):
     """Discard a stalled stream without changing the user's selected models."""
+
+
+class SessionRunning(RuntimeError):
+    """Another session holds the ports, for example one started by hand. Not a fault."""
 
 
 def robot_available():
@@ -191,6 +196,8 @@ SIGNALS = {
     'COVERAGE_BLOCKED':'camera view unusable, fall checks cannot see the room',
     'COVERAGE_RESTORED':'fall checks can see the room',
     'COVERAGE_NOTICE_SPOKEN':'coverage notice spoken', 'COVERAGE_NOTICE_FAILED':'coverage notice unavailable',
+    'STATUS_BACK_SPOKEN':'said how long Ziggy was off', 'STATUS_BACK_FAILED':'could not say how long Ziggy was off',
+    'STATUS_BACK_QUIET':'sleeping hours, time off not said',
     'LOCAL_PROFILE_RECOVERED':'saved profile restored from the previous copy',
     'LOCAL_PROFILE_RESET':'saved profile unreadable and set aside', 'LOCAL_PROFILE_READY': 'local profile verified', 'MEDIA_READY':'wired microphone and camera ready',
     'Using direct Hugging Face realtime endpoint ws://127.0.0.1:8765':'local connection',
@@ -250,6 +257,22 @@ def process(cmd, title, reader=None):
 greeted = threading.Event()
 # Marks a recognizer that is standing in for the one the person chose.
 STAND_IN = 'ZIGGY_RECOGNIZER_STAND_IN'
+# Says on this Mac's speaker when a session is down. Off until main() turns it on.
+status = status_voice.StatusVoice()
+
+
+def data_folder():
+    """Where the sessions keep the saved profile."""
+    return options().get('ZIGGY_DATA_DIR') or VLM/'data'
+
+
+def pass_time_off():
+    """After an unplanned stop, let the next session say how long Ziggy was off."""
+    began=status.off_since()
+    if began is None:
+        os.environ.pop(status_voice.OFF_SINCE,None)
+    else:
+        os.environ[status_voice.OFF_SINCE]=str(int(began))
 
 
 def remember_working_selection():
@@ -261,7 +284,7 @@ def remember_working_selection():
 def run(test=None, desktop=None):
     greeted.clear()
     if any(occupied(port) for port in (8765,8767,8768,8769,8770)):
-        raise RuntimeError('Another session is running. Leave it undisturbed.')
+        raise SessionRunning('Another session is running. Leave it undisturbed.')
     server, client = commands()
     mark('loading local speech and vision')
     requests, device=socket.socketpair()
@@ -278,9 +301,14 @@ def run(test=None, desktop=None):
             return
         if not robot_available():
             mark('waiting for Reachy on Ethernet')
+            # Said on the Mac only if the wait goes on. A robot that is slow to
+            # start is not a fault.
+            status.waiting('robot')
             while not robot_available():
                 if stop.wait(4): return
                 if backend.poll() is not None: raise RuntimeError('Backend stopped')
+        status.reached()
+        pass_time_off()
         mark('starting official Reachy Conversation App')
         with process(client,'client',device) as app:
             device.close()
@@ -295,6 +323,9 @@ def run(test=None, desktop=None):
                     remember_working_selection()
                     greeted.set()
                     ready=True
+                    off=status.resumed()
+                    if off is not None:
+                        mark('working again after an unplanned stop')
                 if app.poll() is not None:
                     action=controls.collect(app.pid)
                     if action:
@@ -339,19 +370,32 @@ def main():
     tried=set()
     LOCAL.mkdir(mode=0o700,exist_ok=True)
     for sig in (signal.SIGINT,signal.SIGTERM): signal.signal(sig,lambda *_:stop.set())
+    global status
     with (LOCAL/'run.lock').open('a+') as lock:
         try: fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError: raise SystemExit('A local conversation is already running')
         desktop=None
+        watching=threading.Event()
+        status=status_voice.StatusVoice(
+            enabled=not args.test and status_voice.wanted(args.login), folder=data_folder,
+            speak=status_voice.speak, listening=lambda:'connected' in last_event, log=mark)
         if not args.test:
+            # Read before the first mark() replaces the file. A launcher that was
+            # killed, or lost power, never wrote 'stopped'.
+            status.carry(status_voice.unclean_stop(LOCAL/'status.json'))
+            if status.off_since() is not None:
+                mark('the previous launcher ended without stopping cleanly')
             os.environ[recovery.RUN]=uuid.uuid4().hex
             desktop=recovery.Desktop(args.login,mark)
             desktop.start()
+            if status.enabled:
+                threading.Thread(target=status.watch,args=(watching,),daemon=True,name='status-voice').start()
         try:
             while not stop.is_set():
                 if desktop:
                     desktop.our_session.clear()
                 last_event.clear()
+                handoff=False
                 try:
                     if STAND_IN in os.environ and greeted.is_set():
                         # The stand-in got one session going. Try the chosen recognizer again.
@@ -362,11 +406,15 @@ def main():
                     os.environ.update(ZIGGY_VISION=selected['vision'],ZIGGY_CONVERSATION=selected['conversation'],
                                       ZIGGY_RECOGNIZER=selected.get('recognizer','parakeet'))
                     action=run(args.test,desktop)
+                    # A session that ended on request is not a fault to announce.
+                    status.resumed()
                     if not action:
                         return
                     os.environ.update(NATIVE_ZIGGY_START_MUTED=str(int(action['muted'])),
                                       NATIVE_ZIGGY_PAUSED=str(int(action['paused'])))
                     if action['kind']=='handoff':
+                        handoff=True
+                        status.handed_over()
                         raise DeviceInUse('Waiting for the phone session to end')
                     if action['kind']=='sleep':
                         import voice_commands
@@ -385,6 +433,8 @@ def main():
                 except Reconnect:
                     recovery.restore_choices()
                     mark('restarting one local session after wake')
+                    if greeted.is_set(): status.resumed()
+                    status.stopped('fault')
                     desktop.retries+=1
                     desktop.wake.set()  # Also verify the replacement after its greeting.
                     desktop.show.set()
@@ -392,11 +442,20 @@ def main():
                 except DeviceInUse:
                     recovery.restore_choices()
                     mark('waiting for Reachy handoff')
+                    if not handoff:
+                        # Nobody asked for this. The robot is off, unplugged or taken by another app.
+                        if greeted.is_set(): status.resumed()
+                        status.stopped('robot')
                     while not stop.wait(4):
                         if robot_available():
                             break
-                except (RuntimeError,ValueError):
+                except (RuntimeError,ValueError) as fault:
                     recovery.restore_choices()
+                    # Another running session may be working well. Saying that
+                    # Ziggy has stopped would be a false alarm.
+                    if not args.test and not isinstance(fault,SessionRunning):
+                        if greeted.is_set(): status.resumed()
+                        status.stopped('fault')
                     # A crash after a healthy start says nothing about the
                     # selection. Changing it then would, for example, replace
                     # the recognizer that understands Hindi after any fault.
@@ -414,6 +473,8 @@ def main():
                     mark('waiting to retry')
                     stop.wait(30)
         finally:
+            watching.set()
+            status.wake.set()
             if desktop:
                 desktop.close()
             mark('stopped')
