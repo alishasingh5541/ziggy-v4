@@ -384,6 +384,31 @@ class ServiceTest(unittest.TestCase):
         self.speak(prompt,"Yes, I'm okay.")
         self.assertEqual(self.next()['state'],'resolved')
 
+    def test_someone_still_on_the_floor_is_asked_again_after_an_answer(self):
+        import safety
+        with patch.object(safety,'RECHECKS',(.6,.6)):
+            now=time.time()
+            # Not a simulated check: those are never followed up.
+            self.app.safety.assess(safety.Assessment(verdict='possible',new_event=True,
+                                   evidence='Person lying on the floor.'),now-1,now)
+            self.assertEqual(self.next()['state'],'checking')
+            prompt=self.next()
+            self.speak(prompt,"Yes, I'm okay.")
+            self.assertEqual(self.next()['state'],'resolved')
+            # Two reviews later the person is still down.
+            time.sleep(.1)
+            controller=self.app.safety
+            self.assertTrue(controller.enabled)
+            controller.see(time.time(),'down','floor')
+            event=self.next()
+            self.assertEqual((event['state'],event['waiting']),('checking',True))
+            self.assertNotEqual(event['id'],prompt['incident'])
+            again=self.next()
+            self.assertEqual((again['text'],again['incident']),(safety.FLOOR_RECHECK,event['id']))
+            time.sleep(.1)  # a reply cannot begin before its question
+            self.speak(again,"I'm fine.")
+            self.assertEqual(self.next()['state'],'resolved')
+
     def test_unknown_does_not_clear(self):
         prompt=self.open()
         self.speak(prompt,'I think you will be okay')

@@ -170,6 +170,17 @@ ALERT_QUIET = 600    # continuous ordinary reviews before an unanswered alert st
 SOFT_QUIET = 120     # the same for an unanswered soft check-in
 UNSEEN_LIMIT = 3600  # no usable review for this long, such as video off or a blocked view
 
+# Any voice in the room can say "I'm okay". One answer therefore closes the
+# question but not the matter. While the person stays down, Ziggy asks again:
+# once shortly after the answer, then after 10 minutes, then every 20.
+# Each wait is counted from the latest answer. The last value recurs.
+RECHECKS = (60, 600, 1200)
+UP_FOR = 15          # seen off the floor for this long, in more than one review, ends it
+SEEN_WITHIN = 30     # only ask about a posture that was seen this recently
+WATCH_UNSEEN = 600   # nobody seen for this long ends it. A later view is a new event.
+RECHECK = 'Just checking again. Are you okay?'
+FLOOR_RECHECK = 'You still look like you are on the floor. Are you okay?'
+
 
 class SafetyController:
     def __init__(self, path, clock=time.time):
@@ -179,6 +190,9 @@ class SafetyController:
         self.cleared_through=None  # capture time, independent of the current incident's ID
         self.last_disabled_at=None
         self.rest_view=None
+        # Someone who was cleared by an answer but may still be down. One at a time.
+        self.watch=None
+        self.seen=None  # the latest usable posture: when, how, and on what
         # One room session only. Each entry records a posture change or a new
         # incident. No pixels, identities or speech are retained here.
         self.posture_log=[]
@@ -207,6 +221,7 @@ class SafetyController:
             if self.incident and self.incident['state']=='resolved':
                 self.incident['continuation_ended_at']=self.clock()
             self.rest_view=None
+            self.watch=self.seen=None
             self.posture_log.clear()
             if not value:
                 self.last_disabled_at=self.clock()
@@ -225,6 +240,80 @@ class SafetyController:
             if interrupted or start>max(through,i.get('resolved_at',0))+2 or self.health=='assessment failed':
                 i.setdefault('continuation_ended_at',start)
             return None if i.get('continuation_ended_at') is not None else dict(i)
+
+    def see(self, at, posture, support):
+        """Note where the person is, from one visual review.
+
+        posture: 'down' (lying, slumped, or low on the floor), 'up', or None if
+        the view does not say. support: 'floor', 'bed', 'seat' or None.
+        """
+        with self.lock:
+            if posture is None or (self.seen and at<=self.seen['at']):
+                return
+            self.seen=dict(at=at,posture=posture,support=support)
+            w=self.watch
+            if not w or at<=w['since']:
+                return
+            if w['place'] is None:
+                # Nothing usable had been seen when the answer came.
+                w['place']=(posture,support)
+            if support is None and posture=='down':
+                # A summary can leave out the surface. Keep the one already known.
+                support=w['place'][1]
+            on_floor=posture=='down' and support=='floor'
+            # After the first question only the floor counts. A person who has
+            # settled in a bed or a chair is left alone.
+            still=on_floor or (w['step']==0 and w['direct'] and posture=='down'
+                               and w['place']==('down',support))
+            w['last_seen']=at
+            if still:
+                w.update(down_at=at,on_floor=on_floor)
+                w.pop('up_since',None)
+            elif at-w.setdefault('up_since',at)>=UP_FOR:
+                self.watch=None
+
+    def _start_watch(self, i, step):
+        """Keep an eye on a person after an answer. Not for a deliberate test."""
+        now=self.clock()
+        if i.get('simulated'):
+            return  # a test must not end the watch over a real person
+        if not self.enabled:
+            self.watch=None
+            return
+        seen=self.seen if self.seen and now-self.seen['at']<=SEEN_WITHIN else None
+        step=min(step,len(RECHECKS)-1)
+        self.watch=dict(since=now,step=step,due=now+RECHECKS[step],last_seen=now,
+                        direct=i.get('check_in_level')!='soft',hazard=i.get('hazard') or 'fall',
+                        place=(seen['posture'],seen['support']) if seen else None)
+
+    def _recheck(self, now):
+        """Ask again if the person was cleared by an answer but is still down.
+
+        This opens an ordinary check-in, with the same two questions, reply
+        window and test alert as the first one.
+        """
+        w=self.watch
+        if not w or not self.enabled:
+            return
+        if now-w['last_seen']>=WATCH_UNSEEN:
+            self.watch=None
+            return
+        if now<w['due'] or now-w.get('down_at',0)>SEEN_WITHIN or 'up_since' in w:
+            return
+        old=self.incident or {}
+        self.watch=None
+        self.incident={'id':uuid.uuid4().hex,'state':'checking','start':now,'end':now,
+            'reason':'Still down after an answer','evidence':'The latest view still shows the person down.',
+            'hazard':w['hazard'],'simulated':False,'check_in_level':'direct','attempt':1,
+            'awaiting_response':True,'deadline':None,'delivery_deadline':now+30,'recheck':w['step']+1,
+            'announcement':FLOOR_RECHECK if w['on_floor'] else RECHECK,'announcement_id':uuid.uuid4().hex}
+        # The same person in the same place. Carry the visual continuity over, so
+        # that an answer to this question is not followed at once by another check.
+        if self.rest_view and self.rest_view.incident==old.get('id'):
+            self.rest_view.incident=self.incident['id']
+        if self.posture_log and self.posture_log[-1]['incident']==old.get('id'):
+            self.posture_log[-1]['incident']=self.incident['id']
+        self.record({'event':'incident',**self.incident})
 
     def assess(self, assessment, start, end, simulated=False, *, reviewed_incident=None, relation=None, verified_rest=False):
         with self.lock:
@@ -388,6 +477,7 @@ class SafetyController:
                     i['cleared_through']=self.cleared_through
                 i.update(resolved_at=self.clock(),state='resolved',awaiting_response=False,reason='Person reports okay; not a medical clearance',deadline=None,delivery_deadline=None,announcement=None)
                 self.cooldown=0 if clear_through is not None else self.clock()+20
+                self._start_watch(i,i.get('recheck',0))
             elif outcome=='help':
                 self.rest_view=None
                 self.posture_log.clear()
@@ -419,6 +509,8 @@ class SafetyController:
             i.pop('late_reply_after',None)
             i.update(resolved_at=self.clock(),state='resolved',reason='Test alert manually acknowledged',deadline=None,delivery_deadline=None,announcement=None)
             self.cooldown=self.clock()+20;self.record({'event':'acknowledged','id':identity})
+            # Someone at the dashboard closed it, so skip the early question.
+            self._start_watch(i,max(1,i.get('recheck',0)))
             return self.snapshot()
 
     @staticmethod
@@ -447,6 +539,9 @@ class SafetyController:
             # treated elsewhere as one the person acknowledged, and this is not.
             self.record({'event':'stood_down','id':i['id'],'state':i['state'],'reason':i.get('reason'),
                          'cause':'ordinary_views' if unseen<UNSEEN_LIMIT else 'no_review'})
+            # Sitting on the floor counts as an ordinary view. Nobody answered, so
+            # letting go of the alert must not mean forgetting about the person.
+            self._start_watch(i,max(1,i.get('recheck',0)))
             self.incident=None
             self.rest_view=None
             self.posture_log.clear()
@@ -485,7 +580,9 @@ class SafetyController:
                                  announcement=UNANSWERED_ALERT,announcement_id=uuid.uuid4().hex)
                     self.record({'event':'timeout','id':i['id'],'state':i['state']})
                 self._settle(i,now)
-                i=self.incident
+            else:
+                self._recheck(now)
+            i=self.incident
             health=self.health
             through=(self.last_assessment or {}).get('observed_through')
             if self.enabled and health=='active' and through is not None and now-through>8:health='video review delayed'

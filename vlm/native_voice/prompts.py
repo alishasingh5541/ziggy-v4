@@ -1,5 +1,5 @@
 """Deterministic local speech for an active incident. No model or network call."""
-from safety import ALERT_REMINDER, UNANSWERED_ALERT
+from safety import ALERT_REMINDER, FLOOR_RECHECK, RECHECK, UNANSWERED_ALERT
 
 SPANISH = {
     "Are you okay?": "¿Estás bien?",
@@ -15,6 +15,8 @@ SPANISH = {
         "Alerta de prueba. No pude confirmar que estés bien. No se está haciendo ninguna llamada. Dime si estás bien o necesitas ayuda.",
     ALERT_REMINDER:
         "La alerta de prueba sigue abierta. No se ha hecho ninguna llamada. Dime si estás bien o necesitas ayuda.",
+    RECHECK: "Solo quiero comprobarlo otra vez. ¿Estás bien?",
+    FLOOR_RECHECK: "Parece que sigues en el suelo. ¿Estás bien?",
 }
 
 # The replies these invite, "मैं ठीक हूँ" and "मुझे मदद चाहिए", are the ones the
@@ -33,6 +35,8 @@ HINDI = {
         "टेस्ट अलर्ट। मैं पक्का नहीं कर सका कि आप ठीक हैं। किसी को फ़ोन नहीं किया जा रहा है। कृपया बताइए कि आप ठीक हैं या आपको मदद चाहिए।",
     ALERT_REMINDER:
         "टेस्ट अलर्ट अभी भी चालू है। किसी को फ़ोन नहीं किया गया है। कृपया बताइए कि आप ठीक हैं या आपको मदद चाहिए।",
+    RECHECK: "मैं बस एक बार फिर पूछ रहा हूँ। क्या आप ठीक हैं?",
+    FLOOR_RECHECK: "लगता है आप अभी भी फ़र्श पर हैं। क्या आप ठीक हैं?",
 }
 TABLES = {"es": (SPANISH, "es_ES"), "hi": (HINDI, "hi_IN")}
 

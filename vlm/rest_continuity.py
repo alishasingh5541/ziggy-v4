@@ -244,6 +244,32 @@ def position(obs):
     return 'unknown',None
 
 
+def down_or_up(obs):
+    """(posture, support) for SafetyController.see. Any doubt is (None, None).
+
+    A helper standing beside a person on the floor must not read as that
+    person getting up, so the explicit person_down answer is looked at first.
+    """
+    text=obs.observation
+    others=re.search(r'\b(?:another|others?|second|two|people|persons|helper|visitor|someone)\b',text,re.I)
+    if obs.person_down is True:
+        return 'down','floor'
+    if obs.action=='view_uncertain':
+        return None,None
+    if others and FLOOR.search(text) and (LYING.search(text) or re.search(r'\b(?:down|low|seated|sitting)\b',text,re.I)):
+        return ('down','floor') if obs.person_down is None else (None,None)
+    pose,support=position(obs)
+    if pose=='upright':
+        return 'up',None
+    if pose=='lying' or (pose=='seated' and support=='floor'):
+        return 'down',support
+    if re.search(r'\bslump\w*',text,re.I) and not MISSING.search(text):
+        return 'down',support or ('seat' if SUPPORT.search(text) else None)
+    if pose=='seated' and support:
+        return 'up',support
+    return None,None
+
+
 def remember_position(controller, obs, captured, incident, *, verified_support=None):
     log=controller.posture_log
     if log and captured<=log[-1]['last']:
@@ -464,6 +490,7 @@ def assess_video(controller, obs, times, images, prior):
     if not last or last['incident']!=prior.get('id'):
         last=None
     pose,where=position(obs)
+    controller.see(end,*down_or_up(obs))
     descent=bool(last and last['position']=='seated' and pose=='lying')
     displaced=bool(last and where and last['support'] and last['support']!=where)
     stale=controller.cleared_through is not None and end<=controller.cleared_through

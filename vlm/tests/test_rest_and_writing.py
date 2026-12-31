@@ -40,6 +40,15 @@ def review(c, obs, frames=None, seconds=2):
                      frames,dict(c.incident or {}))
     return c.snapshot()['incident']
 
+@pytest.fixture(autouse=True)
+def no_timed_questions(monkeypatch):
+    """These tests are about recognizing the same view of a person who answered.
+
+    Asking again on a timer is separate, deliberate, and tested in test_rechecks.py.
+    """
+    import safety
+    monkeypatch.setattr(safety,'RECHECKS',(float('inf'),))
+
 @pytest.fixture
 def room(tmp_path):
     clock=[100.]

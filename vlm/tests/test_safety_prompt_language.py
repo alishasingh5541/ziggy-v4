@@ -46,12 +46,21 @@ def every_prompt(tmp_path):
     c=controller('help.json')
     c.voice_help('I need help')
     note(c)
+    # Asked again after an answer, on the floor and elsewhere.
+    for place in ('floor','bed'):
+        c=controller(place+'.json')
+        c.see(clock[0],'down',place)
+        concern(c)
+        c.respond(c.snapshot()['incident']['id'],'okay',clear_through=clock[0])
+        clock[0]+=safety.RECHECKS[0]
+        c.see(clock[0],'down',place)
+        note(c)
     return said
 
 
 def test_every_controller_prompt_is_translated(tmp_path):
     said=every_prompt(tmp_path)
-    assert {safety.UNANSWERED_ALERT,safety.ALERT_REMINDER,'Are you okay?','Are you comfortable?'}<=said
+    assert {safety.UNANSWERED_ALERT,safety.ALERT_REMINDER,safety.RECHECK,safety.FLOOR_RECHECK,'Are you okay?','Are you comfortable?'}<=said
     assert len(said)>=7
     for text in said:
         assert text in SPANISH, text
