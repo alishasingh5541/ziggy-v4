@@ -5,6 +5,8 @@ Gemma handles ambiguous language. Only explicit schedule requests can open it.
 """
 import re
 
+from spoken_messages import say
+
 SCHEDULE = re.compile(
     r"\b(?:reminders?|alarms?|reminded|remind me|my (?:daily |medication )?schedule|scheduled (?:today|next|for me)|recordatorios?|alarmas?|recordarme|"
     r"programad[oa]s?|horarios?)\b|रिम[ािइईैँंॉए]+[डदण]र|अनुस्मारक", re.I)
@@ -50,12 +52,8 @@ SPANISH = re.compile(r"[¿¡]|\b(?:medicamentos?|medicinas?|pastillas?|dosis|rec
 
 def boundary(question):
     if re.search('[\u0900-\u097f]', question):
-        return "मैं दवा या खुराक की सलाह नहीं दे सकता। कृपया डॉक्टर या फ़ार्मासिस्ट से पूछें। मैं आपके सेव किए हुए रिमाइंडर पढ़ सकता हूँ।"
-    if SPANISH.search(question):
-        return ("No puedo recomendar un medicamento ni una dosis. Consulta a un médico o farmacéutico. "
-                "Si quieres, puedes pedirme que lea tus recordatorios guardados.")
-    return ("I can't recommend a medication or dose. Please ask a clinician or pharmacist. "
-            "If you'd like, you can ask me to read your saved reminders.")
+        return say('medication.no_advice', 'hi')
+    return say('medication.no_advice', 'es' if SPANISH.search(question) else 'en')
 
 
 def guard(question):

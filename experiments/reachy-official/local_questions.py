@@ -7,6 +7,7 @@ import sys
 import time
 
 from run import VLM
+from spoken_messages import say
 
 sys.path.append(str(VLM))
 from gemini_fallback import (GeminiFallback, LocalTopic, _EVENTS, _WEATHER, _NEARBY,
@@ -107,8 +108,7 @@ class PublicQuestions:
             return None
         if not self.cloud.status()['enabled']:
             # Turning them on is a privacy choice made on the control page.
-            return ("I can't look that up, because internet lookups are turned off. "
-                    "The person who set me up can turn them on.")
+            return say('lookups.off')
         try:
             profile = json.loads((self.folder/'care-profile.json').read_text())['profile']
             city = profile.get('location', '')

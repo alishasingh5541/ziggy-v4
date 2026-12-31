@@ -6,6 +6,7 @@ import time
 import threading
 
 import session_controls as controls
+from spoken_messages import say
 
 RUN='NATIVE_ZIGGY_RUN'
 PREFIX=r'(?:(?:ok|okay|hey|hi|hello|ओके|हे|hola|oye) )?(?:ziggy|ziggi|ziggie|zigi|siggy|ज[़ि]+ग्?ग?[ीि]|जिगी|ज़िगी|जिग्गी|ज़िग्गी)'
@@ -87,8 +88,7 @@ def unnamed_sleep(text):
 
 
 def sleep_hint(locale):
-    return {'hi':'मुझे चुप कराने के लिए कहिए: ज़िगी, सो जाओ।',
-            'es':'Para pausarme, di: Ziggy, duérmete.'}.get(locale,'To pause me, say: Ziggy, go to sleep.')
+    return say('sleep.how',locale)
 
 
 def _standby_words(text, heard):
@@ -174,64 +174,35 @@ def abilities_question(text):
     return bool(_ABILITIES.fullmatch(_request(text,question=True)[0]))
 
 
-VIDEO_PHRASE={'hi':'ज़िगी, कैमरा चालू करो','es':'Ziggy, enciende la cámara'}
-
-
 def video_phrase(locale):
-    return VIDEO_PHRASE.get(locale,'Ziggy, turn the camera on')
+    return say('camera.phrase',locale)
 
 
 def video_hint(locale):
-    phrase=video_phrase(locale)
-    return {'hi':f'कैमरा चालू करने के लिए कहिए: {phrase}।',
-            'es':f'Para encender la cámara, di: {phrase}.'}.get(locale,f'To turn the camera on, say: {phrase}.')
+    return say('camera.how',locale,phrase=video_phrase(locale))
 
 
 def video_reply(result, locale):
     """What happened to a request to turn the camera and fall checks back on."""
     if not result:
-        return {'hi':'मैं अभी कैमरा चालू नहीं कर सका। थोड़ी देर में फिर कहिए।',
-                'es':'No pude encender la cámara ahora. Pídemelo otra vez en un momento.'}.get(
-                    locale,"I couldn't turn the camera on just now. Please ask again in a moment.")
-    if result.get('already'):
-        return {'hi':'कैमरा पहले से चालू है। मैं गिरने पर नज़र रख रहा हूँ।',
-                'es':'La cámara ya está encendida. Estoy atento a las caídas.'}.get(
-                    locale,"The camera is already on. I'm checking for falls.")
-    return {'hi':'कैमरा चालू है। मैं फिर से गिरने पर नज़र रख रहा हूँ।',
-            'es':'La cámara está encendida. Vuelvo a estar atento a las caídas.'}.get(
-                locale,"The camera is on. I'm checking for falls again.")
+        return say('camera.not_turned_on',locale)
+    return say('camera.already_on' if result.get('already') else 'camera.on',locale)
 
 
 def status_reply(state, locale):
     """A fixed answer from the client's own state. Never a guess."""
     if not state:
-        return {'hi':'मैं सुन रहा हूँ। मैं अभी कैमरे की स्थिति नहीं जाँच सका।',
-                'es':'Te escucho. Ahora no pude comprobar la cámara.'}.get(
-                    locale,"I'm listening. I couldn't check my camera just now.")
+        return say('status.unknown',locale)
     if not state.get('video'):
-        return {'hi':'मैं सुन रहा हूँ, पर कैमरा बंद है, इसलिए मैं गिरने पर नज़र नहीं रख रहा। ',
-                'es':'Te escucho, pero la cámara está apagada, así que no estoy atento a las caídas. '}.get(
-                    locale,"I'm listening, but the camera is off, so I'm not checking for falls. ")+video_hint(locale)
+        return say('status.camera_off',locale)+' '+video_hint(locale)
     if state.get('camera')=='interrupted':
-        return {'hi':'मैं सुन रहा हूँ, पर मेरे कैमरे में दिक्कत है। हो सकता है कि मैं गिरना न देख पाऊँ। मैं दोबारा जोड़ने की कोशिश कर रहा हूँ।',
-                'es':'Te escucho, pero tengo un problema con la cámara. Puede que no vea una caída. Estoy intentando reconectarla.'}.get(
-                    locale,"I'm listening, but I'm having trouble with my camera. I may miss a fall. I'm trying to reconnect.")
-    return {'hi':'हाँ, मैं काम कर रहा हूँ। मैं सुन रहा हूँ और कैमरा चालू है, इसलिए मैं गिरने पर नज़र रख रहा हूँ।',
-            'es':'Sí, estoy funcionando. Te escucho y la cámara está encendida, así que estoy atento a las caídas.'}.get(
-                locale,"Yes, I'm working. I'm listening and the camera is on, so I'm checking for falls.")
+        return say('status.camera_trouble',locale)
+    return say('status.working',locale)
 
 
 def abilities_reply(locale):
     """What a newcomer can ask for. It promises nothing that is not built."""
-    return {'hi':('मैं आपसे बात कर सकता हूँ, आपका दिखाया हुआ पत्र पढ़ सकता हूँ, रिमाइंडर लगा सकता हूँ और समय पर बता सकता हूँ, '
-                  'कमरे में कोई चीज़ ढूँढ सकता हूँ, और गिरते हुए देखूँ तो पूछ सकता हूँ कि आप ठीक हैं। '
-                  'मैं अभी किसी को फ़ोन नहीं कर सकता। मुझे चुप कराने के लिए कहिए: ज़िगी, सो जाओ।'),
-            'es':('Puedo conversar contigo, leer una carta que me enseñes, guardar recordatorios y decírtelos a su hora, '
-                  'buscar algo en la habitación y preguntarte si estás bien si veo una caída. '
-                  'Todavía no puedo llamar a nadie. Para pausarme, di: Ziggy, duérmete.')}.get(
-                locale,("I can talk with you, read a letter you hold up, set reminders and say them on time, "
-                        "look for something in the room, and ask if you're okay if I see a fall. "
-                        "I can't call anyone yet. To pause me, say: Ziggy, go to sleep."))
+    return say('abilities',locale)
 
 
 def recheck_wake(text):
@@ -419,40 +390,20 @@ def allow_transcript(text, *, final=True):
 
 
 def alert_reply(question, *, failed=False):
-    lang=language(question)
-    if failed:
-        return {'hi':'अलर्ट की पुष्टि नहीं हुई। मैंने किसी को फ़ोन नहीं किया है।',
-                'es':'No pude confirmar la alerta. No he hecho ninguna llamada.'}.get(
-                    lang,"I couldn't confirm the test alert. I haven't called anyone.")
-    return {'hi':'टेस्ट अलर्ट पहले से चालू है। किसी को फ़ोन नहीं किया गया है।',
-            'es':'La alerta de prueba sigue activa. No se ha llamado a nadie.'}.get(
-                lang,"The simulated alert is already active. No one has been called.")
+    return say('alert.unconfirmed' if failed else 'alert.already_active',language(question))
 
 
 def clarify_help(question):
-    return {'hi':'मुझे साफ़ सुनाई नहीं दिया। कृपया फिर से बताइए कि आपको क्या मदद चाहिए।',
-            'es':'No te oí bien. Dime de nuevo qué ayuda necesitas.'}.get(
-                language(question),"I didn't catch that. Please tell me again what help you need.")
+    return say('help.unclear',language(question))
 
 
 def standby_failed(request, locale):
     """The sleep or wake request was refused, so nothing changed."""
-    if request=='wake':
-        return {'hi':'मैं अभी जाग नहीं सका। थोड़ी देर में फिर कहिए: ज़िगी, जाग जाओ।',
-                'es':'No pude despertarme ahora. En un momento, di otra vez: Ziggy, despierta.'}.get(
-                    locale,"I couldn't wake up just now. In a moment, please say again: Ziggy, wake up.")
-    return {'hi':'मैं अभी चुप नहीं हो सकता। मैं सुन रहा हूँ और वीडियो चालू है। थोड़ी देर में फिर कहिए।',
-            'es':'Ahora no puedo pausarme. Sigo escuchando y el vídeo sigue activo. Pídemelo otra vez en un momento.'}.get(
-                locale,"I can't go to sleep just now. I'm still listening and video is still on. "
-                       "Please ask again in a moment.")
+    return say('wake.refused' if request=='wake' else 'sleep.refused',locale)
 
 
 def voice_reply(request, locale):
-    if request=='wake':
-        return {'hi':'मैं जाग गया हूँ। बताइए, मैं कैसे मदद करूँ?', 'es':'Ya estoy aquí. ¿En qué te ayudo?'}.get(locale,"I'm here. How can I help?")
-    return {'hi':'मैं चुप रहूँगा। वीडियो बंद है। जगाने या मदद के लिए बोलिए।',
-            'es':'Pausé el vídeo. Te escucho para despertar o pedir ayuda.'}.get(locale,
-            "I'll be quiet. Video is paused.")
+    return say('wake.done' if request=='wake' else 'sleep.done',locale)
 
 
 def language(text):

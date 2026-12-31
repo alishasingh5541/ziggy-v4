@@ -26,6 +26,7 @@ from reminder_schedule import next_occurrence
 from page_reader import ADDRESSEE, PageMemory, Reading, requested_language, response_locale
 from room_search import search_room
 from medication import SCHEDULE, guard as medication_guard
+from spoken_messages import say
 
 
 def spoken_text(text):
@@ -37,12 +38,7 @@ def spoken_text(text):
 
 def camera_paused(locale):
     """The camera is off while Ziggy is awake. Say the spoken way to turn it on."""
-    hint=voice.video_hint(locale[:2])
-    if locale.startswith('hi'):
-        return 'मेरा कैमरा अभी बंद है, इसलिए मैं यह नहीं कर सकता। '+hint
-    if locale.startswith('es'):
-        return 'Mi cámara está apagada, así que ahora no puedo hacerlo. '+hint
-    return "My camera is off, so I can't do that right now. "+hint
+    return say('camera.off_cannot_do',locale)+' '+voice.video_hint(locale[:2])
 
 
 def reminders(question, folder):
@@ -252,9 +248,7 @@ class HomeActions:
             self.recent_until=0
             result=self.control('voice_mode',{'quiet':command=='sleep'},cancelled)
             if isinstance(result,dict) and result.get('motion_unavailable'):
-                stuck={'hi':'सिर नहीं हिल सका। वीडियो अभी बंद है।',
-                       'es':'No pude mover la cabeza. El vídeo sigue en pausa.'}.get(
-                           voice.language(question),"I couldn't move my head. Video is paused.")
+                stuck=say('head.stuck',voice.language(question))
                 # Awake with the camera off: say the spoken way to turn it on.
                 return stuck+' '+voice.video_hint(voice.language(question)) if command=='wake' else stuck
             if result:
@@ -265,8 +259,8 @@ class HomeActions:
             self.dialog.reset()
             self.recent_until=0
             if voice.HI.search(question):
-                return 'सुनकर अच्छा लगा।'
-            return 'Me alegro.' if key in REASSURANCE else "I'm glad to hear it."
+                return say('glad','hi')
+            return say('glad','es' if key in REASSURANCE else 'en')
         if voice.direct_help(question) or (self.checking and explicit_reply(question)=='help'):
             self.dialog.reset()
             self.recent_until=0
@@ -275,10 +269,8 @@ class HomeActions:
             if self.connection and not self.checking:
                 return ''
             if voice.HI.search(question):
-                return 'मैं आपातकालीन सेवाओं को फोन नहीं कर सकता।'
-            return ("Te escuché. No puedo llamar a los servicios de emergencia." if
-                    re.search(r'ayuda|levantarme|estoy bien|ayúdame',key)
-                    else "I heard you. I can't call emergency services.")
+                return say('help.cannot_call','hi')
+            return say('help.cannot_call','es' if re.search(r'ayuda|levantarme|estoy bien|ayúdame',key) else 'en')
         if self.checking:
             # The observer alone decides whether the user answered. Keep
             # unrelated turns out of chat/tools until its decision arrives.
@@ -378,17 +370,9 @@ class HomeActions:
         self.last_handwriting = handwritten
         self.recent_until = 0 if subject else time.monotonic()+90
         # Spoken to someone who may not be able to see or reach a screen.
-        again=('थोड़ी देर में फिर कहिए।' if locale.startswith('hi') else
-               'Inténtalo de nuevo en un minuto.' if locale.startswith('es') else 'Please try again in a minute.')
-        unavailable = ('मैं अभी कैमरा इस्तेमाल नहीं कर पा रहा, इसलिए पत्र नहीं पढ़ सकता। ' if locale.startswith('hi') else
-                       'Ahora no puedo usar la cámara, así que no puedo leer la página. ' if locale.startswith('es')
-                       else "I couldn't use my camera just now, so I can't read the page. ")+again
-        if subject:
-            unavailable=('मैं अभी कैमरा इस्तेमाल नहीं कर पा रहा, इसलिए कमरा नहीं देख सकता। ' if locale.startswith('hi') else
-                         'Ahora no puedo usar la cámara, así que no puedo mirar la habitación. ' if locale.startswith('es')
-                         else "I couldn't use my camera just now, so I can't look around the room. ")+again
+        unavailable=say('camera.cannot_look' if subject else 'camera.cannot_read',locale)+' '+say('try_again',locale)
         if task=='hold':
-            unavailable="I couldn't hold my head still just now."
+            unavailable=say('head.not_still',locale)
         if self.connection is None:
             return unavailable
         key = secrets.token_hex(12)
@@ -521,9 +505,7 @@ def read_letter(request,dashboard,robot,stopping,cancelled):
         return '',False
     dashboard.reader_stage='retry'
     print('PAGE_NO_PHOTO',flush=True)
-    return ("मुझे पन्ना साफ़ नहीं दिखा। कृपया फिर से दिखाइए।" if request['locale'].startswith('hi') else
-            "No pude ver bien la página." if request['locale'].startswith('es') else
-            "I couldn't see the page clearly enough to take a photo."),True
+    return say('page.unclear',request['locale']),True
 
 
 def read_requests(link, dashboard, manager, robot, stopping, active, handler=None, publish=None):

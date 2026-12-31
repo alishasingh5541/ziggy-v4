@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 from monitoring_gaps import quiet_hours
+from spoken_messages import code, say
 
 TOGGLE = 'ZIGGY_STATUS_VOICE'    # '0' turns the Mac's voice off, '1' turns it on without --login
 OFF_SINCE = 'ZIGGY_OFF_SINCE'    # given to the next session: when the stop began, in epoch seconds
@@ -34,73 +35,26 @@ SETTLE = 4           # quiet seconds the robot waits after its greeting before s
 # The voice to use for each language, and the region to look in if it is not installed.
 VOICES = {'en': ('Samantha', 'en_US'), 'es': ('Mónica', 'es_ES'), 'hi': ('Lekha', 'hi_IN')}
 
-MESSAGES = {
-    # The first three are said by the Mac, so they speak about Ziggy.
-    'fault': {
-        'en': ('Ziggy is not working right now and is trying to restart. '
-               'Until Ziggy says it is back, it is not checking for falls or giving reminders.'),
-        'es': ('Ziggy no está funcionando ahora y está intentando reiniciarse. '
-               'Hasta que Ziggy diga que ha vuelto, no está atento a las caídas ni da recordatorios.'),
-        'hi': ('ज़िगी अभी काम नहीं कर रहा है और फिर से चालू होने की कोशिश कर रहा है। '
-               'जब तक ज़िगी न कहे कि वह वापस आ गया है, वह गिरने पर नज़र नहीं रख रहा और रिमाइंडर नहीं दे रहा।')},
-    'robot': {
-        'en': ('Ziggy cannot reach the robot. '
-               'The robot may be switched off, or its cable may be unplugged. '
-               'Until Ziggy says it is back, it is not checking for falls or giving reminders.'),
-        'es': ('Ziggy no puede conectar con el robot. '
-               'Puede que el robot esté apagado o que su cable esté desconectado. '
-               'Hasta que Ziggy diga que ha vuelto, no está atento a las caídas ni da recordatorios.'),
-        'hi': ('ज़िगी रोबोट से जुड़ नहीं पा रहा है। '
-               'हो सकता है रोबोट बंद हो या उसका तार निकल गया हो। '
-               'जब तक ज़िगी न कहे कि वह वापस आ गया है, वह गिरने पर नज़र नहीं रख रहा और रिमाइंडर नहीं दे रहा।')},
-    'still': {
-        'en': ('Ziggy is still not working. It is not checking for falls or giving reminders. '
-               'If this goes on, please ask the person who set Ziggy up for help.'),
-        'es': ('Ziggy sigue sin funcionar. No está atento a las caídas ni da recordatorios. '
-               'Si esto continúa, pide ayuda a la persona que instaló a Ziggy.'),
-        'hi': ('ज़िगी अब भी काम नहीं कर रहा है। वह गिरने पर नज़र नहीं रख रहा और रिमाइंडर नहीं दे रहा। '
-               'अगर ऐसा चलता रहे, तो जिसने ज़िगी को लगाया था उनसे मदद माँगिए।')},
-    # This one is said by the robot itself once it is back.
-    'back': {
-        'en': ('I am working again. I was off for {duration}. '
-               'During that time I was not checking for falls or giving reminders.'),
-        'es': ('Ya estoy funcionando otra vez. Estuve apagado {duration}. '
-               'Durante ese tiempo no estuve atento a las caídas ni di recordatorios.'),
-        'hi': ('मैं फिर से काम कर रहा हूँ। मैं {duration} बंद रहा। '
-               'उस दौरान मैं गिरने पर नज़र नहीं रख रहा था और रिमाइंडर नहीं दे रहा था।')},
-}
-
-DURATIONS = {
-    'en': ('about a minute', 'about {n} minutes', 'about an hour', 'about {n} hours', 'more than a day'),
-    'es': ('alrededor de un minuto', 'unos {n} minutos', 'alrededor de una hora', 'unas {n} horas', 'más de un día'),
-    'hi': ('लगभग एक मिनट', 'लगभग {n} मिनट', 'लगभग एक घंटा', 'लगभग {n} घंटे', 'एक दिन से ज़्यादा'),
-}
-
-
-def short(locale):
-    code = (locale or 'en')[:2]
-    return code if code in DURATIONS else 'en'
-
-
 def duration(seconds, locale):
     """A rounded length of time in words. Never more exact than the launcher can know."""
-    minute, some_minutes, hour, some_hours, day = DURATIONS[short(locale)]
     minutes = round(seconds / 60)
     if minutes <= 1:
-        return minute
+        return say('duration.minute', locale)
     if minutes < 50:
-        return some_minutes.format(n=minutes)
+        return say('duration.minutes', locale, n=minutes)
     hours = round(seconds / 3600)
     if hours <= 1:
-        return hour
+        return say('duration.hour', locale)
     if hours <= 24:
-        return some_hours.format(n=hours)
-    return day
+        return say('duration.hours', locale, n=hours)
+    return say('duration.day', locale)
 
 
 def message(kind, locale, seconds=0):
-    text = MESSAGES[kind][short(locale)]
-    return text.format(duration=duration(seconds, locale)) if kind == 'back' else text
+    """'fault', 'robot' and 'still' are said by the Mac. 'back' is said by the robot."""
+    if kind == 'back':
+        return say('outage.back', locale, duration=duration(seconds, locale))
+    return say('outage.' + kind, locale)
 
 
 def saved_locale(folder):
@@ -133,15 +87,15 @@ def voice_for(locale, voices):
     uses the default voice, which would read Hindi or Spanish words wrongly. So
     the name is checked against the installed list first.
     """
-    code = short(locale)
-    name, region = VOICES[code]
+    language = code(locale)
+    name, region = VOICES[language]
     if name in voices:
         return name
-    if code == 'en':
+    if language == 'en':
         return ''  # any default voice can read English
     for exact in (True, False):
         for voice, tag in voices.items():
-            if tag == region if exact else tag.startswith(code + '_'):
+            if tag == region if exact else tag.startswith(language + '_'):
                 return voice
     return None
 
@@ -299,7 +253,7 @@ class StatusVoice:
             return None
         locale = saved_locale(self.folder())
         heard = self.speak(message(kind, locale), locale)
-        if not heard and short(locale) != 'en':
+        if not heard and code(locale) != 'en':
             # The voice for that language is missing. English is better than silence.
             heard = self.speak(message(kind, 'en_US'), 'en_US')
         with self.lock:

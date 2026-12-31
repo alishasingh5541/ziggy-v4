@@ -19,6 +19,7 @@ import wave
 from run import HERE, ROBOT, VLM, options
 from camera_health import CameraHealth, GAP, spoken_warning
 from monitoring_gaps import Coverage, message as coverage_message, quiet_hours
+from spoken_messages import say
 import status_voice
 
 
@@ -580,9 +581,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
         if cancelled() or not dashboard.reading:
             return
         # Only when capture is still waiting. No announcement before a summary.
-        text=("कृपया पन्ना कैमरे के थोड़ा पास लाइए।" if locale.startswith('hi') else
-              "Acerca la página a la cámara." if locale.startswith('es') else
-              "Please bring the page closer to the camera.")
+        text=say('page.closer',locale)
         try:
             epoch=handler.playback_epoch
             samples=notice_samples(text,locale)

@@ -16,36 +16,20 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from session_controls import VLM
+from spoken_messages import code, say
 import voice_commands as voice
 
 OFF_AFTER = 600      # awake with the camera off for this long before it is said
 BLOCKED_AFTER = 120  # every review unusable for this long before it is said
 REPEAT = 3600        # say it again this often while it lasts
 
-MESSAGES = {
-    'off': {
-        'en': "The camera is off, so I'm not checking for falls. ",
-        'es': 'La cámara está apagada, así que no estoy atento a las caídas. ',
-        'hi': 'कैमरा बंद है, इसलिए मैं गिरने पर नज़र नहीं रख रहा। '},
-    'blocked': {
-        'en': ("I can't see the room well enough to check for falls. "
-               "My camera may be covered or facing a wall, or the room may be too dark."),
-        'es': ('No veo la habitación lo bastante bien para estar atento a las caídas. '
-               'Puede que la cámara esté tapada o mirando a una pared, o que haya poca luz.'),
-        'hi': ('मुझे कमरा इतना साफ़ नहीं दिख रहा कि मैं गिरने पर नज़र रख सकूँ। '
-               'हो सकता है कैमरा ढका हो, दीवार की तरफ़ हो, या कमरे में बहुत अँधेरा हो।')},
-    'restored': {
-        'en': 'I can see the room again.',
-        'es': 'Ya vuelvo a ver la habitación.',
-        'hi': 'अब मुझे कमरा फिर दिखाई दे रहा है।'},
-}
+SENTENCES = {'off': 'gap.camera_off', 'blocked': 'gap.view_blocked', 'restored': 'gap.view_restored'}
 
 
 def message(kind, locale):
-    short = (locale or 'en')[:2]
-    text = MESSAGES[kind].get(short, MESSAGES[kind]['en'])
+    text = say(SENTENCES[kind], locale)
     # The camera can be turned back on by voice, so say how.
-    return text + voice.video_hint(short) if kind == 'off' else text
+    return text + ' ' + voice.video_hint(code(locale)) if kind == 'off' else text
 
 
 class Coverage:

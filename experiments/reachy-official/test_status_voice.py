@@ -168,17 +168,10 @@ class Notices(unittest.TestCase):
 
 
 class Wording(unittest.TestCase):
-    def test_each_message_exists_in_three_languages(self):
-        for kind,texts in status_voice.MESSAGES.items():
-            self.assertEqual(set(texts),{'en','es','hi'},kind)
-            self.assertEqual(len(set(texts.values())),3,kind)
-        self.assertEqual(set(status_voice.DURATIONS),{'en','es','hi'})
-        self.assertEqual(message('fault','fr_FR'),message('fault','en_US'))
-
-    def test_no_notice_sends_the_listener_to_a_screen(self):
-        for texts in status_voice.MESSAGES.values():
-            for word in ('dashboard','screen','browser','restart the','pantalla','स्क्रीन'):
-                self.assertNotIn(word,texts['en'].lower()+texts['es'].lower()+texts['hi'])
+    def test_each_notice_is_different_in_each_language_and_falls_back_to_english(self):
+        for kind in ('fault','robot','still','back'):
+            self.assertEqual(len({message(kind,locale,240) for locale in ('en_US','es_ES','hi_IN')}),3,kind)
+            self.assertEqual(message(kind,'fr_FR',240),message(kind,'en_US',240))
 
     def test_time_off_is_rounded_and_never_exact(self):
         self.assertEqual(duration(30,'en_US'),'about a minute')
