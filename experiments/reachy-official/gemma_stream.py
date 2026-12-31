@@ -176,6 +176,7 @@ def main():
     class SpokenGemma(language_model.VisionLanguageModelHandler):
         _conversation_cache = None
         _home = None
+        _keep_reply = False
 
         def setup(self, **kwargs):
             super().setup(**kwargs)
@@ -216,6 +217,14 @@ def main():
             # Use the same HF turn, cancellation, transcript and audio pipeline.
             # Never make a cloud request for an incomplete or speculative turn.
             reply = None
+            import speaking
+            about_speaking = speaking.request(last_question(chat)) is not None
+            # What this turn says is what "say that again" repeats. An early,
+            # speculative run of that very request must not replace it.
+            self._keep_reply = (not language_model.is_out_of_band(response)
+                                and not (about_speaking and ctx.prefetch_transaction is not None))
+            if self._home:
+                self._home.about_speaking = False
             if ctx.prefetch_transaction is not None and not language_model.is_out_of_band(response):
                 reply = guard(last_question(chat))
             elif not language_model.is_out_of_band(response):
@@ -249,7 +258,7 @@ def main():
                     def cancelled():
                         return self._check_stop(gen,ctx)
                     from voice_commands import needs_interpretation, video_on_command
-                    if (self._home.dialog.pending or standby_command(question) or video_on_command(question)
+                    if (self._home.dialog.pending or about_speaking or standby_command(question) or video_on_command(question)
                             or needs_interpretation(question)):
                         if not final_control_turn(self.speculative_turns,ctx,cancelled):
                             ctx.cancelled=True
@@ -307,7 +316,10 @@ def main():
                     session_cache.reset(token)
 
         def _stream_tokens(self, token_iter, *args, **kwargs):
-            return super()._stream_tokens(tool_tokens(spoken_tokens(token_iter)), *args, **kwargs)
+            tokens = tool_tokens(spoken_tokens(token_iter))
+            if self._home and self._keep_reply:
+                tokens = self._home.remember(tokens)
+            return super()._stream_tokens(tokens, *args, **kwargs)
 
     # The pinned HF registry resolves this handler by module name at startup.
     # Keep this adaptation in the isolated local server process only.

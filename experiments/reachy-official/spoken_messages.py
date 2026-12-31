@@ -224,6 +224,67 @@ TEXT = {
         'es': 'más de un día',
         'hi': 'एक दिन से ज़्यादा',
     },
+    # How Ziggy speaks
+    'speak.slower': {
+        'en': "Okay, I'll speak more slowly.",
+        'es': 'De acuerdo, hablaré más despacio.',
+        'hi': 'ठीक है, मैं धीरे बोलूँगा।',
+    },
+    'speak.faster': {
+        'en': "Okay, I'll speak faster.",
+        'es': 'De acuerdo, hablaré más rápido.',
+        'hi': 'ठीक है, मैं थोड़ा तेज़ बोलूँगा।',
+    },
+    'speak.normal': {
+        'en': "Okay, I'm back to my normal speed.",
+        'es': 'De acuerdo, vuelvo a mi velocidad normal.',
+        'hi': 'ठीक है, मैं फिर सामान्य गति से बोलूँगा।',
+    },
+    'speak.louder': {
+        'en': "Okay, I'm louder now.",
+        'es': 'De acuerdo, ahora hablo más alto.',
+        'hi': 'ठीक है, अब मेरी आवाज़ तेज़ है।',
+    },
+    'speak.quieter': {
+        'en': "Okay, I'm quieter now.",
+        'es': 'De acuerdo, ahora hablo más bajo.',
+        'hi': 'ठीक है, अब मेरी आवाज़ धीमी है।',
+    },
+    'speak.slowest': {
+        'en': "This is as slowly as I can speak.",
+        'es': 'No puedo hablar más despacio.',
+        'hi': 'मैं इससे धीरे नहीं बोल सकता।',
+    },
+    'speak.fastest': {
+        'en': "This is as fast as I can speak.",
+        'es': 'No puedo hablar más rápido.',
+        'hi': 'मैं इससे तेज़ नहीं बोल सकता।',
+    },
+    'speak.loudest': {
+        'en': "This is as loud as I can go.",
+        'es': 'No puedo hablar más alto.',
+        'hi': 'मैं इससे ऊँची आवाज़ में नहीं बोल सकता।',
+    },
+    'speak.quietest': {
+        'en': "I won't go any quieter, so that you can still hear me if something is wrong.",
+        'es': 'No bajaré más la voz, para que puedas oírme si pasa algo.',
+        'hi': 'मैं आवाज़ इससे कम नहीं करूँगा, ताकि कुछ गड़बड़ हो तो आप मुझे सुन सकें।',
+    },
+    'speak.unchanged': {
+        'en': "I couldn't change that just now. Please try again in a moment.",
+        'es': 'Ahora no pude cambiarlo. Inténtalo otra vez en un momento.',
+        'hi': 'मैं अभी यह नहीं बदल सका। थोड़ी देर में फिर कहिए।',
+    },
+    'repeat.nothing': {
+        'en': "I haven't said anything in the last few minutes.",
+        'es': 'No he dicho nada en los últimos minutos.',
+        'hi': 'मैंने पिछले कुछ मिनटों में कुछ नहीं कहा है।',
+    },
+    'repeat.check': {
+        'en': 'I asked if you are okay. Please tell me if you are okay or if you need help.',
+        'es': 'Te pregunté si estás bien. Dime si estás bien o si necesitas ayuda.',
+        'hi': 'मैंने पूछा था कि आप ठीक हैं या नहीं। कृपया बताइए कि आप ठीक हैं या आपको मदद चाहिए।',
+    },
     # Waiting for a slow answer
     'wait.looking': {
         'en': 'Looking now.',

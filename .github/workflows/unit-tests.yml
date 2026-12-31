@@ -53,6 +53,12 @@ jobs:
           python -B -m pytest -q -p no:cacheprovider \
             $(grep -v '^#' tests/ci-deselect.txt | sed 's/^/--deselect=/')
 
+      - name: Voice helper compiles
+        # The helper is built on the Mac at first use. A mistake in it would
+        # otherwise only show up there, as a silent change to another voice.
+        working-directory: experiments/reachy-official
+        run: swiftc -typecheck local_speech.swift
+
       - name: Dashboard control tests
         working-directory: experiments/reachy-official
         run: node test_dashboard.js

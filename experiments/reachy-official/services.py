@@ -73,7 +73,10 @@ def notice_samples(text,locale):
     voice = {'es':'Mónica (Spanish (Spain))','hi':'Lekha'}.get(locale[:2], 'Samantha')
     with tempfile.TemporaryDirectory() as folder:
         path=Path(folder)/'notice.wav'
-        subprocess.run(['/usr/bin/say','-v',voice,'-o',path,'--data-format=LEI16@16000','-f','-'],
+        from speaking import pace
+        # Only name a rate if the person asked for one. 175 words a minute is the usual rate.
+        rate=[] if pace()==1 else ['-r',str(round(175*pace()))]
+        subprocess.run(['/usr/bin/say','-v',voice,*rate,'-o',path,'--data-format=LEI16@16000','-f','-'],
                        input=text, text=True, timeout=7, check=True)
         with wave.open(str(path),'rb') as stream:
             if (stream.getframerate(),stream.getsampwidth(),stream.getnchannels())!=(16000,2,1):
@@ -308,6 +311,18 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
         waiting_cue.start(name,locale,lambda:bool(cancelled() or stopping.is_set() or incident or dashboard.quiet),after)
     dashboard.waiting=waiting
 
+    def volume(change):
+        from onboard import MotionError, RobotAPI
+        from speaking import change_volume
+        try:
+            result=change_volume(RobotAPI(ROBOT),change)
+        except (MotionError,KeyError,TypeError,ValueError):
+            report('VOLUME_UNAVAILABLE')
+            return None
+        report('VOLUME_'+str(result['volume']))
+        return result
+    dashboard.volume=volume
+
     def activity(event):
         nonlocal user_start,voice_turn,cue_sent
         stream._dispatch_activity(event)
@@ -521,6 +536,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                     report('NOTICE_FAILED')
                     stopping.wait(1)
                 if delivered:
+                    dashboard.last_notice.note(item['text'])
                     if reminder: reminder_until=time.time()+30
                     speech.put(dict(kind='delivered',id=item['id'],reminder=reminder,incident=item.get('incident')))
                     report('NOTICE_DELIVERED')
@@ -552,7 +568,8 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
             generation=health.generation
             try:
                 locale=spoken_locale()
-                audio=notice_samples(spoken_warning(locale),locale)
+                text=spoken_warning(locale)
+                audio=notice_samples(text,locale)
                 def busy():
                     return (stopping.is_set() or dashboard.paused or dashboard.reading or incident
                             or generation!=health.generation or not health.warning_due())
@@ -563,6 +580,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                     announce(handler,dict(reminder=True),audio,busy),stream._asyncio_loop)
                 if task.result(15):
                     health.warned_once(generation)
+                    dashboard.last_notice.note(text)
                     report('VIDEO_WARNING_SPOKEN')
             except Exception:
                 report('VIDEO_WARNING_FAILED')
@@ -599,7 +617,8 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                 continue
             try:
                 locale=spoken_locale()
-                audio=notice_samples(coverage_message(kind,locale),locale)
+                text=coverage_message(kind,locale)
+                audio=notice_samples(text,locale)
                 if not audio or busy():
                     continue
                 # Low priority, like the camera warning. Never interrupts an answer.
@@ -607,6 +626,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                     announce(handler,dict(reminder=True),audio,busy),stream._asyncio_loop)
                 if task.result(20):
                     coverage.said(kind)
+                    dashboard.last_notice.note(text)
                     report('COVERAGE_NOTICE_SPOKEN')
             except Exception:
                 report('COVERAGE_NOTICE_FAILED')
@@ -640,12 +660,14 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                 return
             try:
                 locale=spoken_locale()
-                audio=notice_samples(status_voice.message('back',locale,off),locale)
+                text=status_voice.message('back',locale,off)
+                audio=notice_samples(text,locale)
                 if not audio or busy():
                     continue
                 task=asyncio.run_coroutine_threadsafe(
                     announce(handler,dict(reminder=True),audio,busy),stream._asyncio_loop)
                 if task.result(25):
+                    dashboard.last_notice.note(text)
                     report('STATUS_BACK_SPOKEN')
                     return
                 idle=0

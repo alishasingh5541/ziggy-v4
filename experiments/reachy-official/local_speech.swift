@@ -7,6 +7,8 @@ struct Request: Decodable {
     let name: String
     let language: String
     let text: String
+    // A multiple of the normal rate. Missing means normal.
+    let rate: Float?
 }
 
 func pcm16(_ audio: Data, _ format: AVAudioFormat) -> Data? {
@@ -57,7 +59,8 @@ func receiveNext() {
     }
     let utterance = AVSpeechUtterance(string: req.text)
     utterance.voice = voice
-    utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+    utterance.rate = min(AVSpeechUtteranceMaximumSpeechRate, max(AVSpeechUtteranceMinimumSpeechRate,
+                         AVSpeechUtteranceDefaultSpeechRate * (req.rate ?? 1)))
     var audio = Data()
     var format: AVAudioFormat?
     var finished = false

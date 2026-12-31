@@ -81,6 +81,7 @@ class Voice:
         p.stdout.close()
 
     def render(self, text, locale):
+        from speaking import pace
         name,language=VOICES.get(locale[:2],VOICES['en'])
         with self.lock:
             if time.monotonic()<self.retry:
@@ -90,7 +91,7 @@ class Voice:
                     self.process=subprocess.Popen([executable()],stdin=subprocess.PIPE,
                         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,bufsize=0)
                 p=self.process
-                request=json.dumps(dict(name=name,language=language,text=text),ensure_ascii=False)
+                request=json.dumps(dict(name=name,language=language,text=text,rate=pace()),ensure_ascii=False)
                 message=memoryview((request+'\n').encode())
                 while message:
                     written=p.stdin.write(message)

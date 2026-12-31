@@ -27,6 +27,7 @@ from page_reader import ADDRESSEE, PageMemory, Reading, requested_language, resp
 from room_search import search_room
 from medication import SCHEDULE, guard as medication_guard
 from spoken_messages import say
+import speaking
 
 
 def spoken_text(text):
@@ -135,6 +136,8 @@ class HomeActions:
         self.connection = connection
         self.buffer = b''
         self.checking = self.explained = None
+        self.last = speaking.LastSaid()
+        self.about_speaking = False
         if connection is None and 'ZIGGY_READER_FD' in os.environ:
             self.connection = socket.socket(fileno=os.dup(int(os.environ['ZIGGY_READER_FD'])))
 
@@ -156,6 +159,50 @@ class HomeActions:
         except (OSError,ValueError):
             return None
         return None
+
+    def remember(self, tokens):
+        """Pass a reply through and keep its words for "say that again"."""
+        said=[]
+        try:
+            for token in tokens:
+                said.append(getattr(token,'text',token))
+                yield token
+        finally:
+            # "Okay, I'll speak more slowly" is not what anyone wants repeated.
+            if not self.about_speaking:
+                self.last.note(''.join(said))
+
+    def speak_differently(self, change, again, language, cancelled):
+        """Slower, louder and "say that again". Always a fixed local answer."""
+        self.about_speaking=True
+        reply=''
+        if change:
+            if change in ('louder','quieter'):
+                outcome=(self.control('voice_volume',{'change':change},cancelled) or {}).get('result','failed')
+            else:
+                outcome=speaking.change_pace(change,self.folder)
+            if cancelled():
+                return ''
+            limit={'slower':'slowest','faster':'fastest','louder':'loudest','quieter':'quietest'}.get(change)
+            reply=say('speak.'+change if outcome=='changed' else
+                      'speak.'+limit if outcome=='limit' else 'speak.unchanged',language)
+            if outcome=='changed' and again:
+                reply=''  # hearing it again is the answer
+        if self.checking:
+            # Someone hard of hearing has to be able to hear the question itself.
+            return (reply+' '+say('repeat.check',language)).strip()
+        pending=self.dialog.pending
+        if pending and pending.get('change') and time.monotonic()<self.dialog.expires:
+            return (reply+' '+spoken_text(pending['prompt'])).strip()
+        if not again:
+            return reply
+        notice=self.control('voice_last',{},cancelled) or {}
+        latest=max((item for item in (self.last.get(),notice) if item and item.get('text')),
+                   key=lambda item:item['at'],default=None)
+        if cancelled():
+            return ''
+        said=spoken_text(latest['text']) if latest else say('repeat.nothing',language)
+        return (reply+' '+said).strip()
 
     def waiting(self, name, locale, after=.3):
         """Ask the client to say that an answer is on its way. Never waits for it."""
@@ -229,6 +276,14 @@ class HomeActions:
         except (OSError,ValueError):
             self.checking=None
         key = phrase_key(question)
+        self.about_speaking=False
+        manner=None if spoken_request or voice.state() else speaking.request(question)
+        # With an alert open, "say that again" is answered by the alert's own state below.
+        # An unclear yes or no to a reminder has its own way of asking again.
+        if manner and (manner[0] or voice.incident_status()!='alert') and not (
+                manner[1] and not manner[0] and not self.checking and self.dialog.pending
+                and self.dialog.pending.get('change')):
+            return self.speak_differently(*manner,cancelled)
         command=voice.standby_command(question)
         if spoken_request and spoken_request[0]=='help':
             self.dialog.reset()
@@ -255,6 +310,7 @@ class HomeActions:
         if command and not self.checking:
             self.dialog.reset()
             self.page.clear()
+            self.last.forget()
             self.recent_until=0
             result=self.control('voice_mode',{'quiet':command=='sleep'},cancelled)
             if isinstance(result,dict) and result.get('motion_unavailable'):
@@ -326,6 +382,7 @@ class HomeActions:
         q=question.casefold().replace('’',"'")
         if re.fullmatch(r"(?:please )?(?:forget|clear|discard) (?:the |my |that |this |last )*(?:letter|document|page|notice)[.!? ]*",q):
             self.page.clear()
+            self.last.forget()  # it may hold what the page said
             if self.connection:
                 try:
                     self.connection.sendall(b'{"task":"forget"}\n')

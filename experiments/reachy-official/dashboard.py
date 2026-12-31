@@ -82,6 +82,11 @@ class Dashboard:
         self.page_cue = None
         self.page_audio = None
         self.waiting = None
+        self.volume = None
+        from speaking import LastSaid
+        # Reminders, safety questions and notices. The replies of the
+        # conversation are kept by the speech process.
+        self.last_notice = LastSaid()
         self.searching = False
         self.end_session = None
         self.changing = threading.Lock()
@@ -173,6 +178,12 @@ class Dashboard:
             # Read-only, from this process. Nothing here asks the observer.
             camera=self.camera_health.snapshot()['state'] if self.camera_health is not None else None
             return {'video':not self.paused,'camera':camera,'standby':self.quiet}
+        if action=='voice_last':
+            return self.last_notice.get() or {}
+        if action=='voice_volume':
+            if self.volume is None or body.get('change') not in ('louder','quieter'):
+                return None
+            return self.volume(body['change'])
         if action=='voice_video':
             # Only the direction that restores fall checks. Turning them off
             # by voice stays with "Ziggy, go to sleep".
