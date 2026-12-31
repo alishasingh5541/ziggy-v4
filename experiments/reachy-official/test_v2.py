@@ -459,6 +459,22 @@ class PrivateHome(unittest.TestCase):
         self.assertFalse(self.board.quiet)
         self.assertTrue(self.board.paused)
 
+    def test_sleep_without_the_name_pauses_nothing_and_says_how_to_ask(self):
+        home=HomeActions(self.folder)
+        asked=[]
+        def control(action,body,cancel):
+            asked.append(action)
+            return self.board.voice_control(action,body,False)
+        home.control=control
+        self.assertIn('Ziggy, go to sleep',home.answer('Go to sleep.',lambda:False))
+        self.assertIn('Ziggy, duérmete',home.answer('Duérmete.',lambda:False))
+        self.assertIn('ज़िगी, सो जाओ',home.answer('सो जाओ',lambda:False))
+        self.assertEqual(asked,[])
+        self.assertFalse(voice.state() or self.board.quiet or self.board.paused)
+        home.answer('Ziggy, go to sleep.',lambda:False)
+        self.assertEqual(asked,['voice_mode'])
+        self.assertTrue(voice.state() and self.board.quiet)
+
     def test_do_not_disable_a_check_or_promise_wake_without_a_mic(self):
         self.assertIsNone(self.board.voice_control('voice_mode',dict(quiet=True),True))
         self.board.mic_muted=lambda:True
@@ -605,8 +621,31 @@ class SpokenCommands(unittest.TestCase):
                   'Ziggy do not go to sleep', 'Ziggy go to sleep at eight', 'I should go to sleep.'):
             self.assertIsNone(voice.standby_command(q),q)
 
+    def test_sleep_needs_the_name_and_wake_does_not(self):
+        # Going quiet pauses video and fall checks, so a remark to someone
+        # else in the room must not do it.
+        for q in ('Go to sleep.', 'go to sleep now', 'Please go to sleep', 'Okay, go to sleep.', 'Sleep now.',
+                  'Go into sleep mode', 'Go to standby', 'सो जाओ', 'सो जाइए', 'गो टू स्लीप', 'Duérmete.', 'Vete a dormir'):
+            self.assertIsNone(voice.standby_command(q),q)
+            self.assertTrue(voice.unnamed_sleep(q),q)
+        for q in ('Ziggy, go to sleep.', 'Go to sleep, Ziggy.', 'Hey Ziggy go to sleep now', 'Okay Ziggy, sleep now',
+                  'Hezegi, go to sleep', 'Ziggy, go into sleep mode', 'ज़िगी सो जाओ', 'जिगी, सो जाइए',
+                  'Ziggy, duérmete', 'Oye Ziggy, vete a dormir'):
+            self.assertEqual(voice.standby_command(q),'sleep',q)
+            self.assertFalse(voice.unnamed_sleep(q),q)
+        for q in ('Wake up.', 'Wake up, wake up', 'Despierta', 'जाग जाओ', 'Ziggy, wake up'):
+            self.assertEqual(voice.standby_command(q),'wake',q)
+            self.assertFalse(voice.unnamed_sleep(q),q)
+        for q in ('I need to go to sleep.', 'When do I go to sleep?', 'Read “go to sleep.”', 'She said go to sleep',
+                  'Tell me a story', 'Ziggy, do not go to sleep'):
+            self.assertIsNone(voice.standby_command(q),q)
+            self.assertFalse(voice.unnamed_sleep(q),q)
+        self.assertIn('Ziggy, go to sleep',voice.sleep_hint('en'))
+        self.assertIn('Ziggy, duérmete',voice.sleep_hint('es'))
+        self.assertIn('ज़िगी, सो जाओ',voice.sleep_hint('hi'))
+
     def test_exact_command_only(self):
-        for q in ('Ziggy, please go to sleep', 'Ziggy go to sleep.', 'सो जाओ', 'Ziggy, duérmete.'):
+        for q in ('Ziggy, please go to sleep', 'Ziggy go to sleep.', 'ज़िगी, सो जाओ', 'Ziggy, duérmete.'):
             self.assertEqual(voice.standby_command(q),'sleep')
         for q in ('Ziggy, wake up!', 'Wake up Ziggy', 'जिगी जाग जाओ','Despierta'):
             self.assertEqual(voice.standby_command(q),'wake')

@@ -233,6 +233,9 @@ class HomeActions:
             return voice.alert_reply(question)
         if spoken_request and spoken_request[0]=='clarify':
             return voice.clarify_help(question)
+        if not command and not self.checking and voice.unnamed_sleep(question):
+            # Nothing is paused. Say how to ask, so the model cannot claim it was.
+            return voice.sleep_hint(voice.language(question))
         if command and not self.checking:
             self.dialog.reset()
             self.page.clear()
