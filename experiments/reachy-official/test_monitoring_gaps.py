@@ -11,10 +11,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from zoneinfo import ZoneInfo
 
-import coverage
+import monitoring_gaps
 import services
 import voice_commands as voice
-from coverage import BLOCKED_AFTER, OFF_AFTER, REPEAT, Coverage, message, quiet_hours
+from monitoring_gaps import BLOCKED_AFTER, OFF_AFTER, REPEAT, Coverage, message, quiet_hours
 from dashboard import Dashboard
 
 
@@ -209,7 +209,7 @@ class Spoken(unittest.TestCase):
                     patch.object(services,'report') as report, \
                     patch.object(services,'quiet_hours',return_value=False), \
                     patch.object(services,'spoken_locale',return_value='en_US'), \
-                    patch.object(coverage,'OFF_AFTER',0),patch.object(coverage,'BLOCKED_AFTER',0):
+                    patch.object(monitoring_gaps,'OFF_AFTER',0),patch.object(monitoring_gaps,'BLOCKED_AFTER',0):
                 services.monitor(robot,stream,MagicMock(),incoming(),stopping,dashboard,None)
                 deadline=time.monotonic()+seconds
                 while time.monotonic()<deadline and not said:

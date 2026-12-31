@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from coverage import quiet_hours
+from monitoring_gaps import quiet_hours
 
 TOGGLE = 'ZIGGY_STATUS_VOICE'    # '0' turns the Mac's voice off, '1' turns it on without --login
 OFF_SINCE = 'ZIGGY_OFF_SINCE'    # given to the next session: when the stop began, in epoch seconds

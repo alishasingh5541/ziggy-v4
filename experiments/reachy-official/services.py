@@ -18,7 +18,7 @@ import wave
 
 from run import HERE, ROBOT, VLM, options
 from camera_health import CameraHealth, GAP, spoken_warning
-from coverage import Coverage, message as coverage_message, quiet_hours
+from monitoring_gaps import Coverage, message as coverage_message, quiet_hours
 import status_voice
 
 
@@ -489,7 +489,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
             stopping.wait(1)
 
     def watch_coverage():
-        """Say when fall checks are not covering the room. See coverage.py."""
+        """Say when fall checks are not covering the room. See monitoring_gaps.py."""
         coverage=Coverage()
         logged=None
         quiet=False
