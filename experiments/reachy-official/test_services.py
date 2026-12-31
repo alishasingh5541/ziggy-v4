@@ -308,6 +308,24 @@ class ServiceTest(unittest.TestCase):
         restored=self.app.CareStore(self.app.care.path,clock=lambda:fixed+4)
         self.assertEqual(restored.due(),[])
 
+    def test_reminder_that_was_not_played_is_offered_again_and_then_recorded(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        fixed=datetime(2026,12,10,18,30,12,tzinfo=ZoneInfo('America/Los_Angeles')).timestamp()
+        self.app.care.clock=lambda:fixed
+        self.assertTrue(self.dashboard('profile',profile={'reminders':[{'at':'18:30','label':'Water the plants'}]},confirmed=True)['ok'])
+        self.peer.settimeout(7)
+        first=self.next()
+        self.assertTrue(first['reminder'])
+        self.assertEqual(self.app.care.deliveries[first['id']]['state'],'due')
+        # Nothing was played. A minute later the observer offers it again.
+        self.app.care.clock=lambda:fixed+61
+        again=self.next()
+        self.assertEqual(again['id'],first['id'])
+        write(self.peer,kind='delivered',id=again['id'],reminder=True)
+        self.dashboard('status')
+        self.assertEqual(self.app.care.deliveries[first['id']]['state'],'shown')
+
     def test_slow_camera_cannot_delay_a_spoken_reply(self):
         from services import monitor
         from dashboard import Dashboard

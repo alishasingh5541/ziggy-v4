@@ -288,7 +288,7 @@ def serve(link, vlm):
                 # Keep the schedule clock running during a question. A reminder
                 # that comes due meanwhile is then caught up, not dropped.
                 try:
-                    rows=app.care.due(paused=waiting)
+                    rows=app.care.due(paused=waiting,track=True)
                     schedule_fault=False
                 except (OSError,ValueError,KeyError):
                     # A schedule that cannot be read must not end fall checks.

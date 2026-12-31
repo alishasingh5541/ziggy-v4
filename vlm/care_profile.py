@@ -79,6 +79,30 @@ class Profile(BaseModel):
         return value
 
 
+# Delivery that the caller follows to the end. See CareStore.due(track=True).
+LATE_AFTER = 120        # a reminder is announced as late this many seconds past its time
+LATE_WINDOW = 1800      # it is still said, and offered again, for this long
+RETRY_EVERY = 60        # offer a reminder that was not played again after this long
+MISSED_HORIZON = 86400  # how far back a reminder that was never said is still reported
+HEARTBEAT = 60          # how often the time of the last schedule check is saved
+REPORT = {
+    'en_US': ('I was not able to give you this reminder', 'I was not able to give you these reminders',
+              '{label}, at {time}', '{label}, {count} times', 'and {count} more'),
+    'es_ES': ('no pude darte este recordatorio', 'no pude darte estos recordatorios',
+              '{label}, a las {time}', '{label}, {count} veces', 'y {count} más'),
+    'hi_IN': ('मैं आपको यह रिमाइंडर नहीं दे पाया', 'मैं आपको ये रिमाइंडर नहीं दे पाया',
+              '{label}, {time}', '{label}, {count} बार', 'और {count} और'),
+}
+INTRO = {'en_US':'this is your reminder', 'es_ES':'este es tu recordatorio', 'hi_IN':'यह आपका रिमाइंडर है'}
+LATE_INTRO = {'en_US':'this reminder was due at {time}', 'es_ES':'este recordatorio era para las {time}',
+              'hi_IN':'यह रिमाइंडर {time} का था'}
+
+
+def spoken_time(at):
+    """The clock time as the reminder read-back says it: 7:00 PM."""
+    return datetime.strptime(at, '%H:%M').strftime('%I:%M %p').lstrip('0')
+
+
 QUESTIONS = {
     'name': 'What name would you like me to use? You can say skip for any question.',
     'location': 'Which city and region should I use for weather and local events? With Gemini enabled, I can include this city in those searches. You can also say skip.',
@@ -105,6 +129,11 @@ class CareStore:
         self.recovered = None
         self.previous = self.path.with_name(self.path.stem + '.previous.json')
         self.damaged = self.path.with_name(self.path.stem + '.damaged.json')
+        # Only the time of the last schedule check. It shows how long nothing
+        # was running, so reminders that fell in that gap can be reported.
+        self.checked = self.path.with_name(self.path.stem + '.checked.json')
+        self.heartbeat = None
+        self.away_since = None
         self.load()
 
     def read(self, path):
@@ -171,17 +200,65 @@ class CareStore:
         with self.lock:
             previous = self.profile
             self.profile = Profile.model_validate(profile)
+            added = self.skip_earlier_occurrences(previous)
             try:
                 self.persist()
             except OSError:
                 self.profile = previous
+                for key in added:
+                    self.deliveries.pop(key, None)
                 raise
             return self.profile.model_dump()
+
+    def skip_earlier_occurrences(self, previous):
+        """A reminder saved well after today's time must not be announced as late.
+
+        The occurrence came due before the reminder existed. One saved within
+        two minutes of its time is still said, as before.
+        """
+        now = self.clock()
+        zone = ZoneInfo(self.profile.time_zone)
+        known = {json.dumps(r.model_dump(), sort_keys=True) for r in previous.reminders}
+        added = []
+        for r in self.profile.reminders:
+            row = r.model_dump()
+            if json.dumps(row, sort_keys=True) in known:
+                continue
+            lookback = min(LATE_WINDOW, 60*r.every_minutes-1) if r.every_minutes else LATE_WINDOW
+            due = reminder_schedule.next_occurrence(row, datetime.fromtimestamp(now-lookback, zone))
+            if due is None or now - due.timestamp() <= LATE_AFTER:
+                continue
+            key = f"{due.date()}|{due.strftime('%H:%M')}|{r.label.casefold()}"
+            if key not in self.deliveries:
+                self.deliveries[key] = {'at': now, 'state': 'skipped'}
+                added.append(key)
+        return added
+
+    def last_checked(self):
+        try:
+            value = json.loads(self.checked.read_text())['at']
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return float(value) if type(value) in (int, float) else None
+
+    def note_checked(self, now):
+        if self.heartbeat is not None and abs(now - self.heartbeat) < HEARTBEAT:
+            return
+        self.heartbeat = now
+        with contextlib.suppress(OSError):
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            temp = self.checked.with_suffix('.tmp')
+            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, 'w') as f:
+                json.dump({'at': now}, f)
+                f.flush()
+                os.fsync(f.fileno())
+            temp.replace(self.checked)
 
     def delete(self):
         with self.lock:
             # Deleting the profile removes every copy of it.
-            for copy in (self.path, self.previous, self.damaged):
+            for copy in (self.path, self.previous, self.damaged, self.checked):
                 copy.unlink(missing_ok=True)
             self.profile = Profile()
             self.deliveries = {}
@@ -259,21 +336,50 @@ class CareStore:
             reminders = '; '.join(f"{r['label']} at {r['at']}" for r in draft['reminders']) or 'none'
             return {'text': f"Please confirm: name {draft['name'] or 'not set'}, city {draft['location'] or 'not set'}, wake {draft['wake'] or 'not set'}, sleep {draft['sleep'] or 'not set'}. Daily reminders: {reminders}. Times use {draft['time_zone']}. Say yes to save, or cancel. These are reminders, not confirmation that medication was taken.", 'step': 'confirm', 'draft': draft}
 
-    def due(self, paused=False):
+    def due(self, paused=False, track=False):
         """Called only by an open app. Persist each occurrence before returning it.
 
-        No catch-up barrage after closing the app; no duplicate on restart or DST fold.
-        A visible reminder is retained by the UI if speech is interrupted.
+        Without `track` an occurrence is returned once and recorded as shown.
+        No catch-up after the app was closed, no duplicate on restart or DST fold.
+
+        With `track` the caller reports back when the words were played
+        (mark_spoken). Until then the occurrence stays `due`: it is offered
+        again every minute for half an hour, also across a restart, and said
+        as late once it is more than two minutes past its time. What could not
+        be said in that window, or came due while nothing was running, is
+        recorded as `missed` and reported in one sentence.
         """
         with self.lock:
             now = self.clock()
             first = self.last_poll is None or now - self.last_poll > 30
             self.last_poll = now
             local = datetime.fromtimestamp(now, ZoneInfo(self.profile.time_zone))
+            if track:
+                if first and self.away_since is None:
+                    self.away_since = self.last_checked()
+                self.note_checked(now)
             if paused:
                 return []
             rows = []
-            window = 60 if first else 300
+            unsaid = []
+            changed = False
+            if track:
+                for key, record in self.deliveries.items():
+                    if record.get('state') != 'due':
+                        continue
+                    if now - record['at'] > LATE_WINDOW:
+                        record['state'] = 'missed'
+                        changed = True
+                        if 'text' not in record:
+                            unsaid.append((record.get('label', ''), record.get('time', '')))
+                    elif now - record.get('offered', record['at']) >= RETRY_EVERY:
+                        record['offered'] = now
+                        changed = True
+                        rows.append(self.offer(key, record, now))
+                since, self.away_since = self.away_since, None
+                if since is not None and now - since > LATE_WINDOW:
+                    unsaid += self.missed_while_away(max(since, now - MISSED_HORIZON), now - LATE_WINDOW, now)
+            window = LATE_WINDOW if track else 60 if first else 300
             for r in self.profile.reminders:
                 # Leave the legacy delivery key unchanged across upgrades.
                 # For a short interval use only the most recent tick.
@@ -286,14 +392,21 @@ class CareStore:
                 key = f'{due.date()}|{at}|{r.label.casefold()}'
                 if key in self.deliveries:
                     continue
-                locale = self.profile.reminder_locale
-                intro = {'en_US':'this is your reminder', 'es_ES':'este es tu recordatorio',
-                         'hi_IN':'यह आपका रिमाइंडर है'}[locale]
-                name = self.profile.name + ', ' if self.profile.name else ''
-                rows.append({'id':key, 'label':r.label, 'at':at, 'locale':locale,
-                             'text': f'{name}{intro}: {r.label}.'})
-                self.deliveries[key] = {'at': now, 'state': 'shown'}
-            if rows:
+                if track:
+                    record = {'at': now, 'state': 'due', 'offered': now, 'label': r.label, 'time': at,
+                              'due': due.timestamp()}
+                    rows.append(self.offer(key, record, now))
+                else:
+                    record = {'at': now, 'state': 'shown'}
+                    rows.append({'id':key, 'label':r.label, 'at':at, 'locale':self.profile.reminder_locale,
+                                 'text': f'{self.spoken_name()}{INTRO[self.profile.reminder_locale]}: {r.label}.'})
+                self.deliveries[key] = record
+            if unsaid:
+                key = f'missed|{int(now)}'
+                record = {'at': now, 'state': 'due', 'offered': now, 'text': self.report(unsaid)}
+                self.deliveries[key] = record
+                rows.append(self.offer(key, record, now))
+            if rows or changed:
                 self.deliveries = {k:v for k,v in self.deliveries.items() if now-v['at'] < 8*86400}
                 try:
                     self.persist()
@@ -306,9 +419,66 @@ class CareStore:
                     self.storage_error = True
             return rows
 
+    def spoken_name(self):
+        return self.profile.name + ', ' if self.profile.name else ''
+
+    def offer(self, key, record, now):
+        """One tracked occurrence, or one report of missed ones, as the caller speaks it."""
+        locale = self.profile.reminder_locale
+        if 'text' in record:
+            return {'id': key, 'label': '', 'at': '', 'locale': locale, 'text': record['text'], 'report': True}
+        late = now - record.get('due', now) > LATE_AFTER
+        intro = LATE_INTRO[locale].format(time=spoken_time(record['time'])) if late else INTRO[locale]
+        return {'id': key, 'label': record['label'], 'at': record['time'], 'locale': locale, 'late': late,
+                'text': f"{self.spoken_name()}{intro}: {record['label']}."}
+
+    def missed_while_away(self, begin, end, now):
+        """Record what came due between two times and was never offered."""
+        zone = ZoneInfo(self.profile.time_zone)
+        found = []
+        for r in self.profile.reminders:
+            row = r.model_dump()
+            moment = begin
+            for _ in range(48):
+                due = reminder_schedule.next_occurrence(row, datetime.fromtimestamp(moment, zone))
+                if due is None or due.timestamp() >= end:
+                    break
+                at = due.strftime('%H:%M')
+                key = f'{due.date()}|{at}|{r.label.casefold()}'
+                if key not in self.deliveries:
+                    self.deliveries[key] = {'at': now, 'state': 'missed'}
+                    found.append((due.timestamp(), r.label, at))
+                moment = due.timestamp() + 60
+        return [(label, at) for _, label, at in sorted(found)]
+
+    def report(self, unsaid):
+        """One sentence that says what was not said. It states a fact and gives no advice."""
+        one, many, single, repeated, more = REPORT[self.profile.reminder_locale]
+        counts = {}
+        for label, at in unsaid:
+            counts.setdefault(label, []).append(at)
+        parts = [single.format(label=label, time=spoken_time(times[0])) if len(times) == 1 and times[0]
+                 else repeated.format(label=label, count=len(times)) if len(times) > 1 else label
+                 for label, times in counts.items()]
+        listed = parts[:3]
+        if len(parts) > 3:
+            listed.append(more.format(count=len(parts)-3))
+        return f"{self.spoken_name()}{one if len(unsaid) == 1 else many}: {'; '.join(listed)}."
+
     def mark_spoken(self, identity):
         with self.lock:
-            if self.deliveries.get(identity,{}).get('state')=='shown':
+            record = self.deliveries.get(identity, {})
+            if record.get('state') == 'due':
+                # The words were played. Only now does the occurrence count as said.
+                record['state'] = 'shown'
+                record['spoken'] = self.clock()
+                try:
+                    self.persist()
+                    self.storage_error = False
+                except OSError:
+                    # Noted in memory. The cost is one repeat after a restart.
+                    self.storage_error = True
+            if record.get('state') == 'shown' and 'text' not in record:
                 self.spoken_reminder = (identity,self.clock())
 
     def acknowledge_spoken(self, text, started):

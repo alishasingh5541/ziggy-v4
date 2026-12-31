@@ -102,6 +102,41 @@ def spoken_locale(folder=None):
         return 'en_US'
 
 
+class ReminderQueue:
+    """Reminders waiting for a quiet moment.
+
+    The observer offers a reminder again every minute until it hears that the
+    words were played. One that is still waiting here, or was just played,
+    must not be queued a second time.
+    """
+    def __init__(self):
+        self.items=queue.SimpleQueue()
+        self.waiting=set()
+        self.said=[]
+
+    def offer(self,event):
+        identity=event.get('id')
+        if identity in self.waiting or identity in self.said:
+            return False
+        self.waiting.add(identity)
+        self.items.put(event)
+        return True
+
+    def empty(self):
+        return self.items.empty()
+
+    def get(self):
+        return self.items.get()
+
+    def again(self,item):
+        self.items.put(item)
+
+    def done(self,item,spoken):
+        self.waiting.discard(item.get('id'))
+        if spoken:
+            self.said=(self.said+[item.get('id')])[-64:]
+
+
 def reminder_blocked(incident, waiting):
     """A reminder yields to a safety question, not to an alert already spoken.
 
@@ -154,7 +189,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
     dashboard.camera_health = health
     speech=dashboard.outbox
     pending=queue.SimpleQueue()
-    reminders=queue.SimpleQueue()
+    reminders=ReminderQueue()
     from voice_commands import direct_help
     incident=None
     # True while a safety question is being asked or its reply window is open.
@@ -350,7 +385,10 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                     if 'ZIGGY_READER_FD' in os.environ:
                         replies.put({'turn_priority':incident if event.get('state')=='checking' else None})
                 elif event['kind']=='prompt':
-                    (reminders if event.get('reminder') else pending).put(event)
+                    if event.get('reminder'):
+                        reminders.offer(event)
+                    else:
+                        pending.put(event)
         finally: abort()
 
     def notices():
@@ -401,7 +439,12 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                     report('NOTICE_DELIVERED')
                 elif reminder and item.get('retries',0)<2:
                     # A higher-priority check or user interruption won playback.
-                    reminders.put(dict(item,retries=item.get('retries',0)+1))
+                    reminders.again(dict(item,retries=item.get('retries',0)+1))
+                    continue
+                if reminder:
+                    # Played, or given up for now. The observer keeps the record
+                    # and offers it again within the minute if it was not played.
+                    reminders.done(item,delivered)
         finally: abort()
 
     def watch_camera():
