@@ -60,12 +60,39 @@ _SLEEP_NAME = re.compile(
     r"ज़िगी|जिगी|ज़िग्गी|जिग्गी)(?!\w)", re.I)
 
 
-def standby_command(text):
+def _standby(text):
+    """Return (command, named). `named` is True when Ziggy was addressed by name."""
     # Short multilingual utterances can include two attempts in one VAD turn.
     # Restrict these aliases to direct commands. No wake word in normal chat.
     if re.search(r'["“”«»]',text):
-        return None
-    value=command_words(_SLEEP_NAME.sub('ziggy',text))
+        return None,False
+    heard=_SLEEP_NAME.sub('ziggy',text)
+    normal=plain(heard)
+    named=addressed(normal)!=normal or bool(_ADDRESS.search(normal))
+    return _standby_words(text,heard),named
+
+
+def standby_command(text):
+    # Going quiet also pauses video and fall checks. A remark to someone else
+    # in the room, such as "go to sleep", must not do that, so sleep needs the
+    # name. Waking only turns things back on, so it does not.
+    command,named=_standby(text)
+    return command if command=='wake' or named else None
+
+
+def unnamed_sleep(text):
+    """A sleep phrase said without the name. The caller can say how to ask."""
+    command,named=_standby(text)
+    return command=='sleep' and not named
+
+
+def sleep_hint(locale):
+    return {'hi':'मुझे चुप कराने के लिए कहिए: ज़िगी, सो जाओ।',
+            'es':'Para pausarme, di: Ziggy, duérmete.'}.get(locale,'To pause me, say: Ziggy, go to sleep.')
+
+
+def _standby_words(text, heard):
+    value=command_words(heard)
     value=re.sub(r'^(?:(?:can|could|would|will) you |puedes )(?:please )?', '',value)
     value=re.sub(r'^(?:please |hey |okay |ok )|(?: now please| please| por favor)$','',value)
     if re.fullmatch(r"(?:wake ?up|वेक ?अप)(?: (?:wake ?up|वेक ?अप))*(?: now)?",value):
