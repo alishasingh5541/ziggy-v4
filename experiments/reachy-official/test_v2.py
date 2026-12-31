@@ -128,6 +128,90 @@ class PrivateHome(unittest.TestCase):
         self.assertIsNone(self.turn('yes'))
         self.assertFalse(self.care.profile.reminders)
 
+    def test_plain_agreement_saves_and_plain_refusal_cancels(self):
+        for word in ('Yeah.', 'Yep', 'Sure.', 'Go ahead.', "That's right.", 'That is correct', 'Correct.',
+                     'Claro', 'Así es', 'सही है', 'बिल्कुल'):
+            with self.subTest(word=word):
+                self.care.save({'reminders':[]})
+                self.turn(self.prompt)
+                self.heard()
+                self.assertRegex(self.turn(word),'updated|Actualicé|बदल दिए')
+                self.assertEqual(len(self.care.profile.reminders),1)
+        self.care.save({'reminders':[]})
+        for word in ('Nope', 'Nah.', "That's wrong", 'No no', 'Mejor no', 'मत करो'):
+            with self.subTest(word=word):
+                self.turn(self.prompt)
+                self.heard()
+                self.assertRegex(self.turn(word),"haven't|No cambié|कोई बदलाव नहीं")
+                self.assertFalse(self.care.profile.reminders)
+                self.assertIsNone(self.dialog.pending)
+
+    def test_unclear_answer_gets_the_question_once_more_then_cancels(self):
+        first=self.turn(self.prompt)
+        self.heard()
+        again=self.turn('Okay.')
+        self.assertIn('yes or a no',again)
+        self.assertTrue(again.endswith(first))
+        self.assertFalse(self.care.profile.reminders)
+        self.heard()
+        self.assertIn('updated',self.turn('Yes.'))
+        self.assertEqual(len(self.care.profile.reminders),1)
+        # Only one more try. A second unclear answer is a clear "nothing changed".
+        self.care.save({'reminders':[]})
+        self.turn(self.prompt)
+        self.heard()
+        self.assertIn('yes or a no',self.turn('Sounds good'))
+        self.heard()
+        self.assertIn("haven't",self.turn('Okay then'))
+        self.assertIsNone(self.dialog.pending)
+        self.assertIsNone(self.turn('Yes'))
+        self.assertFalse(self.care.profile.reminders)
+
+    def test_asking_to_hear_it_again_repeats_the_whole_proposal(self):
+        first=self.turn(self.prompt)
+        self.heard()
+        for word in ('What?', 'Sorry?', 'Can you repeat that?', 'One more time'):
+            with self.subTest(word=word):
+                self.dialog.pending.pop('asked',None)
+                again=self.turn(word)
+                self.assertTrue(again.endswith(first),again)
+                self.assertEqual(self.dialog.pending['change']['at'],'19:00')
+                self.heard()
+        self.assertIn('updated',self.turn('Yes'))
+        self.assertEqual(len(self.care.profile.reminders),1)
+
+    def test_talking_over_the_read_back_needs_the_repeat_to_be_heard(self):
+        # "Okay" said while the proposal was still playing cancels that
+        # read-back. The repeat gets its own token and must finish playing.
+        self.turn(self.prompt)
+        self.handler.playback_pending_frames=1
+        self.heard()
+        self.handler.playback_pending_frames=0
+        self.assertIn('yes or a no',self.turn('Okay'))
+        self.handler.playback_pending_frames=1
+        self.heard()
+        self.handler.playback_pending_frames=0
+        self.assertNotIn('updated',self.turn('Yes'))
+        self.assertFalse(self.care.profile.reminders)
+        self.turn(self.prompt)
+        self.handler.playback_pending_frames=1
+        self.heard()
+        self.handler.playback_pending_frames=0
+        self.assertIn('yes or a no',self.turn('Okay'))
+        self.heard()
+        self.assertIn('updated',self.turn('Yes'))
+        self.assertEqual(len(self.care.profile.reminders),1)
+
+    def test_unclear_answer_in_spanish_and_hindi(self):
+        self.extract.return_value=dict(op='add',label='regar las rosas',at='19:00')
+        first=self.turn('Recuérdame regar las rosas a las 7 de la tarde.')
+        self.heard()
+        again=self.turn('Vale')
+        self.assertIn('un sí o un no',again)
+        self.assertTrue(again.endswith(first))
+        self.heard()
+        self.assertIn('Actualicé',self.turn('Sí'))
+
     def test_correction_needs_new_confirmation(self):
         self.turn(self.prompt)
         self.heard()
