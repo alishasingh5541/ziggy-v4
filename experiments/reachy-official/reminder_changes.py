@@ -18,10 +18,28 @@ from reminder_schedule import local_time, next_occurrence, validate
 
 YES={'yes','yes please','yes please do','yes do that','yes please save it','yes save','yes save it','save it','confirm','yes confirm','yes that is correct',
      "yes that's right",'sí','si','sí por favor','sí guarda','sí guárdalo','confirmar',
-     'हाँ','हां','हाँ जी','हां जी','जी हाँ','जी हां','हाँ सेव करो','सेव करो','हाँ सही है'}
+     'हाँ','हां','हाँ जी','हां जी','जी हाँ','जी हां','हाँ सेव करो','सेव करो','हाँ सही है',
+     # Plain ways people agree. "Okay" and "sounds good" are left out: they
+     # are often only an acknowledgement, so they get the question again.
+     'yeah','yep','yup','yes it is','yes go ahead','go ahead','please do','sure','yes sure','correct',
+     "that's correct",'that is correct',"that's right",'that is right',"yes that's correct",'yes that is right',
+     'correcto','sí correcto','así es','claro','sí claro','sí está bien',
+     'सही है','हाँ ठीक है','हां ठीक है','बिल्कुल','जी बिल्कुल'}
 NO={'no','no thanks','no thank you','cancel','cancel that','cancel it','never mind','nevermind',
     'stop','forget it','discard','don t save it',"don't save it",'no guardar','cancela','cancelar',
-    'नहीं','नही','रद्द करो','रहने दो'}
+    'नहीं','नही','रद्द करो','रहने दो',
+    'nope','nah','no no','wrong',"that's wrong",'that is wrong',"that's not right",'that is not right',
+    'mejor no','no gracias','नहीं चाहिए','मत करो','गलत है'}
+# Not a yes and not a no. The proposal is read again once, with a new read-back
+# token, so the person is never left guessing whether it was saved.
+UNSURE=re.compile(r"^(?:yes|yeah|yep|ok|okay|sure|go ahead|sounds good|please do|correct|save|confirm|"
+                  r"alright|all right|fine|i think so|i guess|maybe|sí|si|vale|de acuerdo|está bien|bueno|"
+                  r"हाँ|हां|जी|ठीक है|अच्छा)(?: |$)")
+AGAIN={'what','what was that','what did you say','sorry','pardon','pardon me','excuse me','huh','come again','again',
+       'repeat','repeat that','repeat it','say that again','say it again','can you repeat that','could you repeat that',
+       'can you say that again','one more time',"i didn't hear you","i didn't hear that","i didn't catch that",
+       'qué','cómo','perdón','otra vez','repite','repítelo','puedes repetir','no te escuché',
+       'क्या','क्या कहा','फिर से','दोबारा','फिर से बोलो','दोबारा बोलो'}
 INTENT=re.compile(r"\b(?:remind me|remind us|recuérdame|recuerdame|avísame|recordarme|ponme un recordatorio)\b"
                   r"|याद दिला|याद रखना",re.I)
 VERB=re.compile(r"\b(?:set|change|shift|move|edit|add|delete|update|create|cancel|make|reschedule|remove|schedule|new|put|need|want|"
@@ -350,7 +368,20 @@ class ReminderDialog:
         unchanged=say("I haven't changed your reminders.",'No cambié tus recordatorios.','मैंने कोई बदलाव नहीं किया।')
         retry=say("I couldn't verify that change. Please check your reminders.",'No pude verificar el cambio. Revisa tus recordatorios.','मैं बदलाव की पुष्टि नहीं कर सका। रिमाइंडर देखिए।')
         clarify=say("What should I remind you about, on which day and at what time? Please include AM or PM.",'¿Qué te recuerdo, qué día y a qué hora? Indica si es por la mañana o por la tarde.','क्या याद दिलाना है, किस दिन और कितने बजे? सुबह या शाम भी बताइए।')
+        def ask_again():
+            if not last.get('change') or last.get('asked'):
+                return unchanged
+            # Read the whole proposal once more. The first read-back may have
+            # been talked over, so the old token is not reused.
+            if cancelled():return ''
+            token=secrets.token_hex(16)
+            if not self.control('voice_readback',dict(token=token),cancelled):return retry
+            self.pending=dict(last,token=token,asked=True)
+            self.expires=time.monotonic()+45
+            return say("Sorry, I need a yes or a no. ",'Perdona, necesito un sí o un no. ',
+                       'माफ़ कीजिए, मुझे हाँ या नहीं चाहिए। ')+last['prompt']
         if previous_turn and not last and key in YES|NO:return unchanged
+        if last and last.get('change') and key in AGAIN:return ask_again()
         if last and key in NO:return unchanged
         if last and key in YES:
             if not last.get('change'):return clarify
@@ -367,8 +398,10 @@ class ReminderDialog:
                              REPEAT.search(text) or DATE_HINT.search(text) or not last.get('change'))
         if not explicit and not wants and not correction:
             # An unclear answer cannot be passed to chat as a successful edit.
-            if last and re.match(r"^(?:yes|yeah|yep|no|ok|okay|sure|go ahead|sounds good|please do|correct|save|confirm|sí|si|हाँ|हां|जी)(?: |$)",key):
+            if last and re.match(r"^no(?: |$)",key):
                 return unchanged
+            if last and UNSURE.match(key):
+                return ask_again()
             return None
         if NEGATIVE.search(text):return unchanged
         if cancelled():return ''
@@ -424,6 +457,7 @@ class ReminderDialog:
             return clarify
         token=secrets.token_hex(16)
         if not self.control('voice_readback',dict(token=token),cancelled):return retry
-        self.pending=dict(pending,token=token,change=change)
+        question=prompt(change,rows,lang)
+        self.pending=dict(pending,token=token,change=change,prompt=question)
         self.expires=time.monotonic()+45
-        return prompt(change,rows,lang)
+        return question
