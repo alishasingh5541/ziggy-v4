@@ -348,7 +348,9 @@ class ReminderDialog:
         def say(en,es,hi):
             return {'en':en,'es':es,'hi':hi}[lang]
         unchanged=say("I haven't changed your reminders.",'No cambié tus recordatorios.','मैंने कोई बदलाव नहीं किया।')
-        retry=say("I couldn't verify that change. Please check your reminders.",'No pude verificar el cambio. Revisa tus recordatorios.','मैं बदलाव की पुष्टि नहीं कर सका। रिमाइंडर देखिए।')
+        retry=say("I couldn't verify that change. To check, ask me to read your reminders.",
+                  'No pude verificar el cambio. Para comprobarlo, pídeme que lea tus recordatorios.',
+                  'मैं बदलाव की पुष्टि नहीं कर सका। जाँचने के लिए कहिए: मेरे रिमाइंडर पढ़ो।')
         clarify=say("What should I remind you about, on which day and at what time? Please include AM or PM.",'¿Qué te recuerdo, qué día y a qué hora? Indica si es por la mañana o por la tarde.','क्या याद दिलाना है, किस दिन और कितने बजे? सुबह या शाम भी बताइए।')
         if previous_turn and not last and key in YES|NO:return unchanged
         if last and key in NO:return unchanged

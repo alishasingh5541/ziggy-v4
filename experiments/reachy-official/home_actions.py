@@ -35,6 +35,17 @@ def spoken_text(text):
     return ' '.join(re.sub(r'[<>\[\]{}|]', ' ', text).split())
 
 
+def camera_paused(locale):
+    """Video can only be turned back on from the control page, so say who can do it."""
+    if locale.startswith('hi'):
+        return 'मेरा कैमरा अभी बंद है, इसलिए मैं यह नहीं कर सकता। जो मेरी देखरेख करते हैं, वे इसे फिर चालू कर सकते हैं।'
+    if locale.startswith('es'):
+        return ('Mi cámara está en pausa, así que ahora no puedo hacerlo. '
+                'La persona que me configuró puede volver a activarla.')
+    return ("My camera is paused, so I can't do that right now. "
+            "The person who set me up can turn it back on.")
+
+
 def reminders(question, folder):
     q = question.lower().replace('’', "'").strip(' .!?¿¡')
     if blocked := medication_guard(q):
@@ -244,7 +255,8 @@ class HomeActions:
                             voice.language(question),"I couldn't move my head. Video is paused.")
             if result:
                 return voice.voice_reply(command,voice.language(question))
-            return "I couldn't change voice standby. Check the dashboard."
+            # Nothing changed. Say what is still true and what to do by voice.
+            return voice.standby_failed(command,voice.language(question))
         if voice.reassurance(question) or explicit_reply(question)=='okay':
             self.dialog.reset()
             self.recent_until=0
@@ -348,11 +360,16 @@ class HomeActions:
             handwritten = self.last_handwriting
         self.last_handwriting = handwritten
         self.recent_until = 0 if subject else time.monotonic()+90
-        unavailable = ('मैं अभी पत्र नहीं पढ़ सकता। कृपया कैमरा देखिए।' if locale.startswith('hi') else
-                       'No puedo leer la página ahora. Comprueba la cámara.' if locale.startswith('es')
-                       else "I couldn't start the page reader. Please check video monitoring.")
+        # Spoken to someone who may not be able to see or reach a screen.
+        again=('थोड़ी देर में फिर कहिए।' if locale.startswith('hi') else
+               'Inténtalo de nuevo en un minuto.' if locale.startswith('es') else 'Please try again in a minute.')
+        unavailable = ('मैं अभी कैमरा इस्तेमाल नहीं कर पा रहा, इसलिए पत्र नहीं पढ़ सकता। ' if locale.startswith('hi') else
+                       'Ahora no puedo usar la cámara, así que no puedo leer la página. ' if locale.startswith('es')
+                       else "I couldn't use my camera just now, so I can't read the page. ")+again
         if subject:
-            unavailable="I couldn't check the room just now. Please check video monitoring."
+            unavailable=('मैं अभी कैमरा इस्तेमाल नहीं कर पा रहा, इसलिए कमरा नहीं देख सकता। ' if locale.startswith('hi') else
+                         'Ahora no puedo usar la cámara, así que no puedo mirar la habitación. ' if locale.startswith('es')
+                         else "I couldn't use my camera just now, so I can't look around the room. ")+again
         if task=='hold':
             unavailable="I couldn't hold my head still just now."
         if self.connection is None:
@@ -561,7 +578,7 @@ def read_requests(link, dashboard, manager, robot, stopping, active, handler=Non
                         else:
                             text,retry=read_letter(request,dashboard,robot,stopping,cancelled)
                     elif dashboard.paused:
-                        text='Video monitoring is paused. Resume it to use the camera.'
+                        text=camera_paused(request.get('locale',''))
                 except (ValueError, OSError, RuntimeError, KeyError, TimeoutError, queue.Empty):
                     print('LOCAL_VIEW_FAILED',flush=True)
                 finally:
