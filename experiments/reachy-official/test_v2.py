@@ -568,6 +568,21 @@ class PrivateHome(unittest.TestCase):
         with patch.dict(os.environ,{'NATIVE_ZIGGY_RUN':'new-session'}):
             self.assertFalse(voice.state())
 
+    def test_refused_sleep_says_what_is_still_on_and_names_no_screen(self):
+        home=HomeActions(self.folder)
+        home.control=lambda action,body,cancel:self.board.voice_control(action,body,False)
+        self.board.mic_muted=lambda:True
+        for q,expected in (('Ziggy, go to sleep.','still listening'),('Ziggy, duérmete.','Sigo escuchando'),
+                           ('ज़िगी, सो जाओ','सुन रहा हूँ')):
+            reply=home.answer(q,lambda:False)
+            self.assertIn(expected,reply)
+            self.assertNotRegex(reply,'(?i)dashboard|screen|pantalla')
+        self.assertFalse(voice.state() or self.board.quiet or self.board.paused)
+        # The phrase a refused wake asks for is one the command parser accepts.
+        for locale,phrase in (('en','Ziggy, wake up'),('es','Ziggy, despierta'),('hi','ज़िगी, जाग जाओ')):
+            self.assertIn(phrase,voice.standby_failed('wake',locale))
+            self.assertEqual(voice.standby_command(phrase),'wake')
+
     def test_select_only_an_installed_recognizer(self):
         with patch.object(choices,'paths',return_value={'gemma12':self.folder}),patch.object(choices,'whisper_path',return_value=self.folder):
             selection=dict(choices.DEFAULT,recognizer='whisper_hi')

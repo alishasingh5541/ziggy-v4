@@ -311,6 +311,18 @@ def clarify_help(question):
                 language(question),"I didn't catch that. Please tell me again what help you need.")
 
 
+def standby_failed(request, locale):
+    """The sleep or wake request was refused, so nothing changed."""
+    if request=='wake':
+        return {'hi':'मैं अभी जाग नहीं सका। थोड़ी देर में फिर कहिए: ज़िगी, जाग जाओ।',
+                'es':'No pude despertarme ahora. En un momento, di otra vez: Ziggy, despierta.'}.get(
+                    locale,"I couldn't wake up just now. In a moment, please say again: Ziggy, wake up.")
+    return {'hi':'मैं अभी चुप नहीं हो सकता। मैं सुन रहा हूँ और वीडियो चालू है। थोड़ी देर में फिर कहिए।',
+            'es':'Ahora no puedo pausarme. Sigo escuchando y el vídeo sigue activo. Pídemelo otra vez en un momento.'}.get(
+                locale,"I can't go to sleep just now. I'm still listening and video is still on. "
+                       "Please ask again in a moment.")
+
+
 def voice_reply(request, locale):
     if request=='wake':
         return {'hi':'मैं जाग गया हूँ। बताइए, मैं कैसे मदद करूँ?', 'es':'Ya estoy aquí. ¿En qué te ayudo?'}.get(locale,"I'm here. How can I help?")

@@ -106,7 +106,9 @@ class PublicQuestions:
                 self.until=expiry
             return None
         if not self.cloud.status()['enabled']:
-            return "Live lookups are off. You can turn them on in Native Ziggy."
+            # Turning them on is a privacy choice made on the control page.
+            return ("I can't look that up, because internet lookups are turned off. "
+                    "The person who set me up can turn them on.")
         try:
             profile = json.loads((self.folder/'care-profile.json').read_text())['profile']
             city = profile.get('location', '')

@@ -476,7 +476,7 @@ class HomeTest(unittest.TestCase):
         resolver=MagicMock(return_value='white pillow')
         home.resolve_item=resolver
         with patch.object(home,'receive',return_value=iter([])):
-            self.assertIn('monitoring',home.answer(question,lambda:False,room='find'))
+            self.assertIn('look around the room',home.answer(question,lambda:False,room='find'))
         self.assertEqual(resolver.call_args.args[0],question)
         home.answer('Find my glasses.',lambda:False)
         self.assertEqual(resolver.call_count,1)
