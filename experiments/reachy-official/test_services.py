@@ -360,6 +360,24 @@ class ServiceTest(unittest.TestCase):
         time.sleep(.2)
         self.assertEqual(self.app.safety.snapshot()['incident']['state'],'checking')
 
+    def test_safety_prompts_use_the_saved_language(self):
+        prompt=self.open()
+        self.assertEqual((prompt['text'],prompt['locale']),('Are you okay?','en_US'))
+        self.speak(prompt,"I'm alright.")
+        self.assertEqual(self.next()['state'],'resolved')
+        for locale,question,alert in (('hi_IN','क्या आप ठीक हैं?','फ़ोन नहीं'),('es_ES','¿Estás bien?','ninguna llamada')):
+            self.assertTrue(self.dashboard('profile',profile={'reminder_locale':locale},confirmed=True)['ok'])
+            prompt=self.open()
+            self.assertEqual((prompt['text'],prompt['locale']),(question,locale))
+            now=time.time()
+            write(self.peer,kind='spoken',incident=None,text='I need help.',start=now-.05,end=now)
+            self.assertEqual(self.next()['state'],'alert')
+            spoken=self.next()
+            self.assertEqual(spoken['locale'],locale)
+            self.assertIn(alert,spoken['text'])
+            self.assertTrue(self.dashboard('okay',incident_id=prompt['incident'])['ok'])
+            self.assertEqual(self.next()['state'],'resolved')
+
     def schedule_plants(self):
         """Save a 6:30 pm reminder with the schedule clock one minute before it."""
         from datetime import datetime

@@ -17,7 +17,7 @@ import time
 import wave
 
 from run import HERE, ROBOT, VLM, options
-from camera_health import CameraHealth, GAP, SPOKEN_WARNING
+from camera_health import CameraHealth, GAP, spoken_warning
 
 
 def report(name):
@@ -90,6 +90,16 @@ async def wait_for_audio(handler, timeout):
             return False
         await asyncio.sleep(.04)
     return True
+
+
+def spoken_locale(folder=None):
+    """The language saved for spoken reminders. Local safety notices use it too."""
+    try:
+        path=Path(folder or os.environ.get('ZIGGY_DATA_DIR',VLM/'data'))/'care-profile.json'
+        locale=json.loads(path.read_text())['profile'].get('reminder_locale')
+        return locale if locale in ('en_US','es_ES','hi_IN') else 'en_US'
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):
+        return 'en_US'
 
 
 def reminder_blocked(incident, waiting):
@@ -397,7 +407,8 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                 continue
             generation=health.generation
             try:
-                audio=notice_samples(SPOKEN_WARNING,'en')
+                locale=spoken_locale()
+                audio=notice_samples(spoken_warning(locale),locale)
                 def busy():
                     return (stopping.is_set() or dashboard.paused or dashboard.reading or incident
                             or generation!=health.generation or not health.warning_due())

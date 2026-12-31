@@ -5,6 +5,15 @@ import time
 GAP = 2.
 WARN_AFTER = 5.
 SPOKEN_WARNING = "I’m having trouble with my camera. I may miss a fall. I’m trying to reconnect."
+SPOKEN_WARNINGS = {
+    'es': "Tengo un problema con la cámara. Puede que no vea una caída. Estoy intentando reconectarla.",
+    'hi': "मेरे कैमरे में दिक्कत आ रही है। हो सकता है कि मैं गिरना न देख पाऊँ। मैं दोबारा जोड़ने की कोशिश कर रहा हूँ।",
+}
+
+
+def spoken_warning(locale):
+    """The camera warning in the person's saved language. English otherwise."""
+    return SPOKEN_WARNINGS.get((locale or '')[:2], SPOKEN_WARNING)
 
 
 class CameraHealth:

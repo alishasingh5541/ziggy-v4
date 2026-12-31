@@ -133,7 +133,10 @@ def explicit_reply(text):
     value=" ".join(value.split()).strip()
     # A single utterance can contain several complete replies. Never match a
     # prefix such as "I'm okay" in "I'm okay but I need help".
-    statement = r"(?:(?:yes|yeah|yep) )?(?:i'm|im|i am) (?:okay|ok|fine)(?: now)?"
+    # People rarely answer with the exact word in the question. Each form below
+    # is still a complete first-person statement. A bare "yes" or "fine" is not.
+    well = r"(?:okay|ok|fine|alright|all right|good|well)"
+    statement = fr"(?:(?:yes|yeah|yep) )?(?:i'm|im|i am) (?:(?:doing|feeling) )?{well}(?: now)?"
     # Require a complete reassurance. A reason for resting is optional, and
     # cannot turn a hazard report or a mention of a bed into an all-clear.
     rest = r"(?:(?:i'm|im|i am) (?:just )?(?:resting|(?:lying|laying)(?: down(?: in bed| on the bed)?| in bed| on the bed))|thank you|thanks)"

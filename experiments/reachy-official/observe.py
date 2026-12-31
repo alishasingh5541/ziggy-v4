@@ -87,6 +87,7 @@ def serve(link, vlm):
     safety.enable(os.environ.get("NATIVE_ZIGGY_PAUSED")!="1" and
                   not (voice_commands.state() or voice_commands.resume_video()))
     from wake_recovery import restore_incident, save_state
+    from native_voice.prompts import spoken as spoken_prompt
     restore_incident(safety)
     send('ready')
     stopping = threading.Event()
@@ -274,7 +275,10 @@ def serve(link, vlm):
                 send('incident', id=i.get('id') if active else None, state=i.get('state'), waiting=waiting)
             if active and i.get('announcement') and pending!=i['announcement_id']:
                 pending=i['announcement_id']
-                send('prompt',id=pending,incident=i['id'],text=i['announcement'],locale='en')
+                # The controller keeps one English wording. Speak it in the
+                # language the person chose for spoken reminders.
+                text,locale=spoken_prompt(i['announcement'],app.care.profile.reminder_locale)
+                send('prompt',id=pending,incident=i['id'],text=text,locale=locale)
             if now-last_reminder>5:
                 last_reminder=now
                 # Keep the schedule clock running during a question. A reminder

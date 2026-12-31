@@ -112,7 +112,7 @@ class SignalTests(unittest.TestCase):
                 self.t=16
                 self.assertTrue(delivered.wait(3))
                 self.assertFalse(stopping.wait(1.25))
-                voice.assert_called_once_with(SPOKEN_WARNING,'en')
+                voice.assert_called_once_with(SPOKEN_WARNING,'en_US')
                 self.assertEqual(results,[16000])
                 handler.interrupt.assert_not_called()
                 self.assertTrue(ui.outbox.empty())
@@ -122,3 +122,24 @@ class SignalTests(unittest.TestCase):
             loop.call_soon_threadsafe(loop.stop)
             task.join(2)
             loop.close()
+
+
+class WarningLanguage(unittest.TestCase):
+    def test_camera_warning_follows_the_saved_language(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from camera_health import SPOKEN_WARNING, spoken_warning
+        from services import spoken_locale
+        self.assertEqual(spoken_warning('en_US'),SPOKEN_WARNING)
+        self.assertEqual(spoken_warning(None),SPOKEN_WARNING)
+        self.assertIn('cámara',spoken_warning('es_ES'))
+        self.assertIn('कैमरे',spoken_warning('hi_IN'))
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(spoken_locale(folder),'en_US')
+            path=Path(folder)/'care-profile.json'
+            for saved,expected in (('hi_IN','hi_IN'),('es_ES','es_ES'),('fr_FR','en_US')):
+                path.write_text(json.dumps({'profile':{'reminder_locale':saved}}))
+                self.assertEqual(spoken_locale(folder),expected)
+            path.write_text('{not json')
+            self.assertEqual(spoken_locale(folder),'en_US')
