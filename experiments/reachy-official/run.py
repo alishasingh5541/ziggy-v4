@@ -238,7 +238,21 @@ def process(cmd, title, reader=None):
         thread.join(1)
 
 
+# Set once a session has spoken its greeting. A failure before that means the
+# selection could not start. A failure after it is a fault to retry as it was.
+greeted = threading.Event()
+# Marks a recognizer that is standing in for the one the person chose.
+STAND_IN = 'ZIGGY_RECOGNIZER_STAND_IN'
+
+
+def remember_working_selection():
+    """Save what just greeted as the person's choice, unless it is a stand-in."""
+    if STAND_IN not in os.environ:
+        controls.save('model-choice.json',controls.current())
+
+
 def run(test=None, desktop=None):
+    greeted.clear()
     if any(occupied(port) for port in (8765,8767,8768,8769,8770)):
         raise RuntimeError('Another session is running. Leave it undisturbed.')
     server, client = commands()
@@ -271,7 +285,8 @@ def run(test=None, desktop=None):
                 if desktop and 'Talk page on http://127.0.0.1:8770/' in last_event:
                     desktop.our_session.set()
                 if not ready and 'connected' in last_event and 'assistant replied' in last_event:
-                    controls.save('model-choice.json',controls.current())
+                    remember_working_selection()
+                    greeted.set()
                     ready=True
                 if app.poll() is not None:
                     action=controls.collect(app.pid)
@@ -313,7 +328,8 @@ def main():
     if args.paused:
         os.environ.update(NATIVE_ZIGGY_START_MUTED='1',NATIVE_ZIGGY_PAUSED='1')
     selected=controls.saved() if not args.test else controls.current()
-    tried_default=False
+    wanted=selected.get('recognizer')
+    tried=set()
     LOCAL.mkdir(mode=0o700,exist_ok=True)
     for sig in (signal.SIGINT,signal.SIGTERM): signal.signal(sig,lambda *_:stop.set())
     with (LOCAL/'run.lock').open('a+') as lock:
@@ -330,6 +346,12 @@ def main():
                     desktop.our_session.clear()
                 last_event.clear()
                 try:
+                    if STAND_IN in os.environ and greeted.is_set():
+                        # The stand-in got one session going. Try the chosen recognizer again.
+                        os.environ.pop(STAND_IN)
+                        tried.discard('recognizer')
+                        if wanted:
+                            selected['recognizer']=wanted
                     os.environ.update(ZIGGY_VISION=selected['vision'],ZIGGY_CONVERSATION=selected['conversation'],
                                       ZIGGY_RECOGNIZER=selected.get('recognizer','parakeet'))
                     action=run(args.test,desktop)
@@ -350,7 +372,9 @@ def main():
                         desktop.wake.clear()
                     else:
                         selected=controls.validate(action['models'])
-                        tried_default=False
+                        wanted=selected.get('recognizer')
+                        tried=set()
+                        os.environ.pop(STAND_IN,None)
                 except Reconnect:
                     recovery.restore_choices()
                     mark('restarting one local session after wake')
@@ -366,10 +390,18 @@ def main():
                             break
                 except (RuntimeError,ValueError):
                     recovery.restore_choices()
-                    if not args.test and selected!=controls.DEFAULT and not tried_default:
-                        selected=controls.DEFAULT.copy()
-                        tried_default=True
-                        mark('model unavailable, restoring Gemma')
+                    # A crash after a healthy start says nothing about the
+                    # selection. Changing it then would, for example, replace
+                    # the recognizer that understands Hindi after any fault.
+                    step=None if args.test or greeted.is_set() else controls.fallback(selected,tried)
+                    if step:
+                        name,selected=step
+                        tried.add(name)
+                        if name=='recognizer':
+                            os.environ[STAND_IN]='1'
+                            mark('speech recognizer unavailable, using Parakeet for now')
+                        else:
+                            mark('model unavailable, restoring Gemma')
                         continue
                     if not args.login: raise
                     mark('waiting to retry')

@@ -72,6 +72,21 @@ def validate(selection):
     return result
 
 
+def fallback(selection, tried):
+    """What to try after a session failed before its greeting, or None.
+
+    The two models fall back first. The recognizer decides which languages
+    are understood, so it is given up last, only as a stand-in that gets
+    fall checks and reminders running, and it is never saved as a choice.
+    Returns (step, selection).
+    """
+    if any(selection.get(k)!=v for k,v in DEFAULT.items()) and 'models' not in tried:
+        return 'models', {**selection, **DEFAULT}
+    if selection.get('recognizer','parakeet')!='parakeet' and 'recognizer' not in tried:
+        return 'recognizer', {**selection, 'recognizer':'parakeet'}
+    return None
+
+
 def current():
     return {k:os.environ.get('ZIGGY_'+k.upper(),v) for k,v in DEFAULT.items()} | {
         'recognizer':os.environ.get('ZIGGY_RECOGNIZER','parakeet')}
