@@ -8,6 +8,7 @@ import time
 
 from run import VLM
 from spoken_messages import say
+from voice_commands import language
 
 sys.path.append(str(VLM))
 from gemini_fallback import (GeminiFallback, LocalTopic, _EVENTS, _WEATHER, _NEARBY,
@@ -80,6 +81,8 @@ class PublicQuestions:
     def __init__(self, folder=None, transport=None):
         self.folder = Path(folder or os.environ.get('ZIGGY_DATA_DIR', VLM/'data'))
         self.cloud = GeminiFallback(self.folder, transport=transport)
+        # Set by the speech process: says that a lookup has started.
+        self.waiting = None
 
         self.forget()
 
@@ -132,6 +135,8 @@ class PublicQuestions:
         if not identity:
             return "I couldn't start a live lookup right now."
         print("PUBLIC_QUERY_STARTED", flush=True)
+        if self.waiting:
+            self.waiting('wait.checking',language(question))
         deadline = time.monotonic()+13
         while time.monotonic() < deadline:
             if cancelled():

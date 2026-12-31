@@ -140,6 +140,63 @@ class ReminderQueue:
             self.said=(self.said+[item.get('id')])[-64:]
 
 
+CUE_AFTER = .3    # a request that is known to be slow is acknowledged this soon
+CUE_AGAIN = 12    # and again this often while the answer is still being worked out
+CUE_LIMIT = 60    # nothing Ziggy does takes longer than this
+
+
+class WaitingCue:
+    """Say "Looking now" when an answer will take a while, instead of nothing.
+
+    `speak(name, locale, over)` plays one sentence and returns whether it did.
+    The cue ends as soon as reply audio arrives, someone speaks, or the
+    request is dropped. A new request takes over from the previous one.
+    """
+    def __init__(self, speak, clock=time.monotonic):
+        self.speak = speak
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.current = None
+
+    def finish(self):
+        with self.lock:
+            current, self.current = self.current, None
+        if current is not None:
+            current.set()
+
+    def start(self, name, locale, cancelled=lambda: False, after=CUE_AFTER):
+        self.finish()
+        done = threading.Event()
+        with self.lock:
+            self.current = done
+        thread = threading.Thread(target=self.run, args=(done, name, locale, cancelled, after),
+                                  daemon=True, name='Waiting-cue')
+        thread.start()
+        return thread
+
+    def run(self, done, name, locale, cancelled, after):
+        started = self.clock()
+        due = started+after
+        def over():
+            return done.is_set() or cancelled()
+        while not done.wait(.05):
+            now = self.clock()
+            if over() or now-started > CUE_LIMIT:
+                return
+            if now < due:
+                continue
+            try:
+                spoken = self.speak(name, locale, over)
+            except Exception:
+                # A courtesy. It must never cost the person the answer itself.
+                report('WAITING_CUE_FAILED')
+                return
+            if spoken:
+                name = 'wait.still'
+            # Another cue may be playing, such as "bring the page closer".
+            due = self.clock()+(CUE_AGAIN if spoken else 1)
+
+
 def reminder_blocked(incident, waiting):
     """A reminder yields to a safety question, not to an alert already spoken.
 
@@ -232,6 +289,25 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
         if can_follow() and not handler.playback_pending_frames and handler.playback_until <= time.monotonic():
             return bearing(ROBOT)
 
+    def speak_wait(name,locale,over):
+        """Runs on the cue's own thread. Same priority as the page cue: it never interrupts."""
+        if not stream._asyncio_loop or not handler.connection:
+            return False
+        epoch=handler.playback_epoch
+        samples=notice_samples(say(name,locale),{'es':'es_ES','hi':'hi_IN'}.get((locale or 'en')[:2],'en_US'))
+        async def play():
+            # The reply may have started while this was being voiced.
+            if over():
+                return False
+            return await announce(handler,dict(reader_cue=True,epoch=epoch),samples,lambda:incident)
+        return asyncio.run_coroutine_threadsafe(play(),stream._asyncio_loop).result(15)
+
+    waiting_cue=WaitingCue(speak_wait)
+
+    def waiting(name,locale,cancelled=lambda:False,after=CUE_AFTER):
+        waiting_cue.start(name,locale,lambda:bool(cancelled() or stopping.is_set() or incident or dashboard.quiet),after)
+    dashboard.waiting=waiting
+
     def activity(event):
         nonlocal user_start,voice_turn,cue_sent
         stream._dispatch_activity(event)
@@ -240,6 +316,8 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
             robot.quiet_motion()
         if event=='response_created':
             cue_sent=False
+        if event in ('assistant_audio_delta','user_speech_started'):
+            waiting_cue.finish()
         if event=='assistant_audio_delta':
             if dashboard.reading:
                 # Page cues are injected locally. Only actual response audio
@@ -383,6 +461,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                     # An observer that does not say is treated as mid-question.
                     safety_waiting=bool(incident and event.get('waiting',True))
                     if incident:
+                        waiting_cue.finish()
                         dashboard.delivery.cancel()
                         dashboard.clear_photo()
                     if onboard and follow is not None:

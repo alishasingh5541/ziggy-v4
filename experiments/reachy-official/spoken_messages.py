@@ -224,6 +224,22 @@ TEXT = {
         'es': 'más de un día',
         'hi': 'एक दिन से ज़्यादा',
     },
+    # Waiting for a slow answer
+    'wait.looking': {
+        'en': 'Looking now.',
+        'es': 'Estoy mirando.',
+        'hi': 'अभी देखता हूँ।',
+    },
+    'wait.checking': {
+        'en': 'Let me check.',
+        'es': 'Voy a comprobarlo.',
+        'hi': 'मैं पता करता हूँ।',
+    },
+    'wait.still': {
+        'en': "I'm still working on it.",
+        'es': 'Sigo en ello.',
+        'hi': 'मैं अभी इसी पर काम कर रहा हूँ।',
+    },
     # Reading a page
     'page.closer': {
         'en': 'Please bring the page closer to the camera.',

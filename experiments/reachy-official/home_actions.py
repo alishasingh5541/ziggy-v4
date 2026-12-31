@@ -157,6 +157,14 @@ class HomeActions:
             return None
         return None
 
+    def waiting(self, name, locale, after=.3):
+        """Ask the client to say that an answer is on its way. Never waits for it."""
+        if self.connection:
+            try:
+                self.connection.sendall((json.dumps(dict(task='waiting',name=name,locale=locale,after=after))+'\n').encode())
+            except OSError:
+                pass
+
     def receive(self, timeout=0.):
         """Drain framed state changes without blocking the speech worker."""
         while self.connection:
@@ -193,6 +201,8 @@ class HomeActions:
         # Reuse the exact photo without extending its expiry. A change of
         # language alone is a summary request, not permission to reveal names.
         locale=response_locale(question,locale)
+        # Often quick, so only speak up if it is not.
+        self.waiting('wait.looking',locale,after=2)
         return self.photo_reader(photo,locale,cancelled,followup=None if summarize else question)
 
     def _stream_page(self, parts, photo, locale, cancelled):
@@ -379,6 +389,9 @@ class HomeActions:
         deadline = time.monotonic()+({'find':36,'document':29}.get(task,19))
         try:
             command = dict(key=key,task=task,handwriting=handwritten,locale=locale,expires=deadline)
+            if voice.HI.search(question):
+                # The room search answers in English or Spanish. The cue need not.
+                command['spoken']='hi_IN'
             self.connection.sendall((json.dumps(command)+'\n').encode())
             while time.monotonic()<deadline:
                 if cancelled():
@@ -539,6 +552,14 @@ def read_requests(link, dashboard, manager, robot, stopping, active, handler=Non
                 else:
                     link.sendall((json.dumps(payload)+'\n').encode())
                 continue
+            if request.get('task')=='waiting':
+                # The speech process is about to do something slow by itself.
+                if pinned:
+                    pose.close()
+                    pinned=False
+                if dashboard.waiting and request.get('name') in ('wait.looking','wait.checking'):
+                    dashboard.waiting(request['name'],request.get('locale'),after=request.get('after',0))
+                continue
             if request.get('task')=='forget':
                 dashboard.clear_photo()
                 continue
@@ -569,6 +590,8 @@ def read_requests(link, dashboard, manager, robot, stopping, active, handler=Non
                         manager.clear_move_queue()
                         dashboard.reading=task!='find'
                         dashboard.searching=task=='find'
+                        if dashboard.waiting and task in ('find','document'):
+                            dashboard.waiting('wait.looking',request.get('spoken') or request.get('locale'),cancelled)
                         if task=='hold':
                             text="I'll hold still for the next 30 seconds."
                             retry=True

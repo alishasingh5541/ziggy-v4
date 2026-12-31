@@ -245,6 +245,7 @@ def main():
                                                  room_reader=read_room)
                         self._home.dialog.extract=lambda q,prior,rows,cancel,now:extract_change(
                             self.model,self.processor,without_channels,q,prior,rows,cancel,now)
+                        self.public_questions.waiting=self._home.waiting
                     def cancelled():
                         return self._check_stop(gen,ctx)
                     from voice_commands import needs_interpretation, video_on_command

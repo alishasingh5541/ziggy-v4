@@ -81,6 +81,7 @@ class Dashboard:
         self._expiry = None
         self.page_cue = None
         self.page_audio = None
+        self.waiting = None
         self.searching = False
         self.end_session = None
         self.changing = threading.Lock()
