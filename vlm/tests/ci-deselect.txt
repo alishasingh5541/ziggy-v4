@@ -1,0 +1,41 @@
+# Tests that cannot run on a plain CI machine. One test id per line.
+# They need the Apple MLX model libraries, downloaded model files, or data
+# that is kept out of the repository. Run them on the development Mac with
+# the full environment: cd vlm && .venv/bin/python -B -m pytest -q
+# Remove a line once its test passes on CI.
+tests/test_agent.py::test_cancelled_safety_reasoning_does_not_create_incident
+tests/test_agent.py::test_concern_does_not_wait_for_visual_recheck[alert]
+tests/test_agent.py::test_concern_does_not_wait_for_visual_recheck[check_in]
+tests/test_agent.py::test_dataset_examples_only_reach_reasoner_when_enabled[False]
+tests/test_agent.py::test_dataset_examples_only_reach_reasoner_when_enabled[True]
+tests/test_agent.py::test_focused_replay_uses_two_calls_per_window_and_keeps_trace
+tests/test_agent.py::test_full_replay_runner_uses_app_workers_in_both_modes
+tests/test_agent.py::test_invalid_safety_output_is_degraded_not_clear
+tests/test_agent.py::test_invalid_safety_reasoner_output_reports_degraded
+tests/test_agent.py::test_model_requested_visual_recheck_is_bounded_and_traced
+tests/test_agent.py::test_safety_reasoning_and_retrieval_pipeline[alert-alert]
+tests/test_agent.py::test_safety_reasoning_and_retrieval_pipeline[monitor-None]
+tests/test_agent.py::test_safety_reasoning_and_retrieval_pipeline[view_uncertain-None]
+tests/test_agent.py::test_safety_worker_uses_vision_and_validates_assessment
+tests/test_agent.py::test_shared_safety_observer_saves_trace_and_memory_without_extra_pass
+tests/test_agent.py::test_split_camera_evidence_pass_then_text_only_reply
+tests/test_app.py::test_model_catalog_and_split_profile_submission
+tests/test_app.py::test_safety_endpoints_require_recent_temporal_evidence
+tests/test_app.py::test_whisper_auto_detection_is_requested_fresh_for_each_utterance
+tests/test_cosmos_only.py::CosmosOnly::test_real_worker_uses_only_vision_for_safety_and_preserves_memory
+tests/test_cosmos_only.py::CosmosOnly::test_reply_during_inference_cannot_hide_an_unassociated_new_concern
+tests/test_evidence_reliability.py::ReliabilityTests::test_blank_gap_preserves_incident_and_fresh_view_excludes_old_okay
+tests/test_evidence_reliability.py::ReliabilityTests::test_failed_repair_still_preserves_evidence
+tests/test_evidence_reliability.py::ReliabilityTests::test_format_repair_preserves_evidence
+tests/test_evidence_reliability.py::ReliabilityTests::test_replay_visual_vote_uses_frames_not_the_caption_and_only_requests_checkin
+tests/test_followup.py::Followup::test_cloud_handoff_releases_worker_and_never_attaches_history
+tests/test_followup.py::Followup::test_weather_uses_saved_city_with_visual_context_and_only_sends_public_query
+tests/test_local_answers.py::test_location_lookup_skips_gpu_and_excludes_saved_private_data
+tests/test_model_runtime.py::test_partial_profile_is_never_returned
+tests/test_model_runtime.py::test_split_loads_two_swappable_roles
+tests/test_model_store.py::test_consolidated_mlx_weights_reused_despite_stale_upstream_index
+tests/test_native_home.py::test_install_and_restart_with_tiny_local_package
+tests/test_postboot.py::test_review_overlap_never_shows_pre_answer_fall_in_fresh_batch
+tests/test_safety_replay.py::test_focused_selection_and_dense_short_video
+tests/test_safety_replay.py::test_manifest_all_sources_and_reference_exclusion
+tests/test_safety_replay.py::test_real_sample_causal_bounds
