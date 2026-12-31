@@ -48,10 +48,12 @@ class SpokenErrors(unittest.TestCase):
         self.assertIn('mirar la habitación',home.answer('¿Dónde están mis llaves?',lambda:False,room='find',
                                                        room_locale='es_ES'))
 
-    def test_paused_camera_names_who_can_turn_it_on(self):
-        self.assertIn('person who set me up',camera_paused('en_US'))
-        self.assertIn('persona que me configuró',camera_paused('es_ES'))
-        self.assertIn('फिर चालू',camera_paused('hi_IN'))
+    def test_paused_camera_says_how_to_turn_it_on_by_voice(self):
+        for locale,phrase in (('en_US','Ziggy, turn the camera on'),('es_ES','Ziggy, enciende la cámara'),
+                              ('hi_IN','ज़िगी, कैमरा चालू करो')):
+            self.assertIn(phrase,camera_paused(locale))
+            # The phrase it teaches is one the command parser accepts.
+            self.assertTrue(voice.video_on_command(phrase))
         self.assertEqual(camera_paused(''),camera_paused('en_US'))
 
     def test_lookups_off_names_who_can_turn_them_on(self):

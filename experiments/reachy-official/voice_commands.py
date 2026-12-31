@@ -110,6 +110,130 @@ def _standby_words(text, heard):
     return None
 
 
+# Spoken ways out of a paused camera, and plain questions about Ziggy itself.
+# Each has a fixed local answer, so the chat model never guesses the device state.
+_WATCH=r"(?:camera|video|fall checks?|fall detection|monitoring|safety checks?)"
+_VIDEO_ON=re.compile(
+    r"(?:turn|switch|put) (?:the |your |my )?"+_WATCH+r" (?:back )?on(?: again)?|"
+    r"(?:turn|switch) (?:back )?on (?:the |your |my )?"+_WATCH+r"(?: again)?|"
+    r"(?:resume|restart|start|unpause) (?:the |your |my )?"+_WATCH+r"(?: again)?|"
+    r"start watching(?: me)?(?: again)?|watch (?:over|out for) me(?: again)?|"
+    r"(?:enciende|activa|reanuda|prende) (?:la |el |tu )?(?:cámara|camara|vídeo|video|vigilancia)|"
+    r"vuelve a (?:mirar|vigilar)(?:me)?|"
+    r"(?:कैमरा|वीडियो) (?:चालू|ऑन|शुरू) (?:करो|कर दो|कीजिए|कर दीजिए)")
+_STATUS=re.compile(
+    r"are you (?:working|on|awake|there|listening|still there|still working|still on|watching(?: me| for falls)?)|"
+    r"is (?:the |your )?(?:camera|video|monitoring) (?:on|off|working)|are (?:the |your )?fall checks (?:on|off|working)|"
+    r"can you (?:see|hear) me|what(?:'s| is) your status|status(?: report)?|"
+    r"estás (?:funcionando|ahí|escuchando|despierto|despierta|vigilando)|"
+    r"está (?:la )?(?:cámara|camara) (?:encendida|apagada|funcionando)|me (?:ves|oyes|estás viendo)|"
+    r"क्या (?:तुम|आप) (?:काम कर रहे हो|काम कर रहे हैं|सुन रहे हो|सुन रहे हैं|देख रहे हो|देख रहे हैं)|"
+    r"क्या कैमरा (?:चालू|बंद) है")
+_ABILITIES=re.compile(
+    r"what (?:can|could) (?:you|i ask you to) do(?: for me)?|what (?:can|could) i (?:ask|say to) you|"
+    r"what are you able to do|what do you do|how do i use you|how (?:do|can) i talk to you|"
+    r"qué (?:puedes|sabes) hacer|qué te puedo (?:pedir|preguntar)|cómo te uso|"
+    r"(?:तुम|आप) क्या कर सकते (?:हो|हैं)|(?:तुम|आप) क्या क्या कर सकते (?:हो|हैं)")
+_SOFT=r"^(?:(?:can|could|would|will) you |puedes )?(?:please |hey |okay |ok )?"
+_TAIL=r"(?: now please| right now| now| please| por favor| ahora)$"
+
+
+def _request(text, question=False):
+    """(words, named) for a short direct request, or ('', False) for a quote or reported speech.
+
+    A question keeps its opening words: "can you see me" is not "see me".
+    """
+    if re.search(r'["“”«»]',text):
+        return '',False
+    heard=_SLEEP_NAME.sub('ziggy',text)
+    normal=plain(heard)
+    named=addressed(normal)!=normal or bool(_ADDRESS.search(normal))
+    value=command_words(heard)
+    if not question:
+        value=re.sub(_SOFT,'',value)
+    return re.sub(_TAIL,'',value),named
+
+
+def video_on_command(text):
+    # The camera may have been turned off for privacy, so this needs the name,
+    # as going to sleep does.
+    value,named=_request(text)
+    return bool(named and _VIDEO_ON.fullmatch(value))
+
+
+def unnamed_video_on(text):
+    value,named=_request(text)
+    return bool(not named and _VIDEO_ON.fullmatch(value))
+
+
+def status_question(text):
+    return bool(_STATUS.fullmatch(_request(text,question=True)[0]))
+
+
+def abilities_question(text):
+    return bool(_ABILITIES.fullmatch(_request(text,question=True)[0]))
+
+
+VIDEO_PHRASE={'hi':'ज़िगी, कैमरा चालू करो','es':'Ziggy, enciende la cámara'}
+
+
+def video_phrase(locale):
+    return VIDEO_PHRASE.get(locale,'Ziggy, turn the camera on')
+
+
+def video_hint(locale):
+    phrase=video_phrase(locale)
+    return {'hi':f'कैमरा चालू करने के लिए कहिए: {phrase}।',
+            'es':f'Para encender la cámara, di: {phrase}.'}.get(locale,f'To turn the camera on, say: {phrase}.')
+
+
+def video_reply(result, locale):
+    """What happened to a request to turn the camera and fall checks back on."""
+    if not result:
+        return {'hi':'मैं अभी कैमरा चालू नहीं कर सका। थोड़ी देर में फिर कहिए।',
+                'es':'No pude encender la cámara ahora. Pídemelo otra vez en un momento.'}.get(
+                    locale,"I couldn't turn the camera on just now. Please ask again in a moment.")
+    if result.get('already'):
+        return {'hi':'कैमरा पहले से चालू है। मैं गिरने पर नज़र रख रहा हूँ।',
+                'es':'La cámara ya está encendida. Estoy atento a las caídas.'}.get(
+                    locale,"The camera is already on. I'm checking for falls.")
+    return {'hi':'कैमरा चालू है। मैं फिर से गिरने पर नज़र रख रहा हूँ।',
+            'es':'La cámara está encendida. Vuelvo a estar atento a las caídas.'}.get(
+                locale,"The camera is on. I'm checking for falls again.")
+
+
+def status_reply(state, locale):
+    """A fixed answer from the client's own state. Never a guess."""
+    if not state:
+        return {'hi':'मैं सुन रहा हूँ। मैं अभी कैमरे की स्थिति नहीं जाँच सका।',
+                'es':'Te escucho. Ahora no pude comprobar la cámara.'}.get(
+                    locale,"I'm listening. I couldn't check my camera just now.")
+    if not state.get('video'):
+        return {'hi':'मैं सुन रहा हूँ, पर कैमरा बंद है, इसलिए मैं गिरने पर नज़र नहीं रख रहा। ',
+                'es':'Te escucho, pero la cámara está apagada, así que no estoy atento a las caídas. '}.get(
+                    locale,"I'm listening, but the camera is off, so I'm not checking for falls. ")+video_hint(locale)
+    if state.get('camera')=='interrupted':
+        return {'hi':'मैं सुन रहा हूँ, पर मेरे कैमरे में दिक्कत है। हो सकता है कि मैं गिरना न देख पाऊँ। मैं दोबारा जोड़ने की कोशिश कर रहा हूँ।',
+                'es':'Te escucho, pero tengo un problema con la cámara. Puede que no vea una caída. Estoy intentando reconectarla.'}.get(
+                    locale,"I'm listening, but I'm having trouble with my camera. I may miss a fall. I'm trying to reconnect.")
+    return {'hi':'हाँ, मैं काम कर रहा हूँ। मैं सुन रहा हूँ और कैमरा चालू है, इसलिए मैं गिरने पर नज़र रख रहा हूँ।',
+            'es':'Sí, estoy funcionando. Te escucho y la cámara está encendida, así que estoy atento a las caídas.'}.get(
+                locale,"Yes, I'm working. I'm listening and the camera is on, so I'm checking for falls.")
+
+
+def abilities_reply(locale):
+    """What a newcomer can ask for. It promises nothing that is not built."""
+    return {'hi':('मैं आपसे बात कर सकता हूँ, आपका दिखाया हुआ पत्र पढ़ सकता हूँ, रिमाइंडर लगा सकता हूँ और समय पर बता सकता हूँ, '
+                  'कमरे में कोई चीज़ ढूँढ सकता हूँ, और गिरते हुए देखूँ तो पूछ सकता हूँ कि आप ठीक हैं। '
+                  'मैं अभी किसी को फ़ोन नहीं कर सकता। मुझे चुप कराने के लिए कहिए: ज़िगी, सो जाओ।'),
+            'es':('Puedo conversar contigo, leer una carta que me enseñes, guardar recordatorios y decírtelos a su hora, '
+                  'buscar algo en la habitación y preguntarte si estás bien si veo una caída. '
+                  'Todavía no puedo llamar a nadie. Para pausarme, di: Ziggy, duérmete.')}.get(
+                locale,("I can talk with you, read a letter you hold up, set reminders and say them on time, "
+                        "look for something in the room, and ask if you're okay if I see a fall. "
+                        "I can't call anyone yet. To pause me, say: Ziggy, go to sleep."))
+
+
 def recheck_wake(text):
     """A second language pass must not turn a scheduled or quoted example into a wake."""
     value=plain(text)
@@ -334,4 +458,5 @@ def voice_reply(request, locale):
 def language(text):
     if HI.search(text):
         return 'hi'
-    return 'es' if re.search(r'¿|\b(?:despierta|duérmete|dormir|recordatorios?|avísame|recuérdame|elimina|cambia|borra|ayuda|crea|ayúdame|quiero)\b',text,re.I) else 'en'
+    return 'es' if re.search(r'¿|\b(?:despierta|duérmete|dormir|recordatorios?|avísame|recuérdame|elimina|cambia|borra|ayuda|crea|ayúdame|quiero|'
+                             r'enciende|activa|reanuda|prende|cámara|vigilar|vigilancia|estás|qué|cómo)\b',text,re.I) else 'en'

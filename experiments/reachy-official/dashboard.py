@@ -168,6 +168,20 @@ class Dashboard:
             if self.mic_muted():return None
             event=self.request(action,body,timeout=2)
             return event.get('data') if event.get('ok') else None
+        if action=='voice_status':
+            # Read-only, from this process. Nothing here asks the observer.
+            camera=self.camera_health.snapshot()['state'] if self.camera_health is not None else None
+            return {'video':not self.paused,'camera':camera,'standby':self.quiet}
+        if action=='voice_video':
+            # Only the direction that restores fall checks. Turning them off
+            # by voice stays with "Ziggy, go to sleep".
+            with self.voice_lock:
+                if (body.get('enabled') is not True or active or self.quiet or self.restore_camera
+                        or self.changing.locked()):
+                    return None
+                if not self.paused:
+                    return {'ok':True,'already':True}
+                return {'ok':True} if self.request('monitor',{'enabled':True},timeout=3).get('ok') else None
         if active or self.quiet:return None
         if action=='voice_readback':
             self.delivery.start(body['token'])

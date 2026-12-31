@@ -36,14 +36,13 @@ def spoken_text(text):
 
 
 def camera_paused(locale):
-    """Video can only be turned back on from the control page, so say who can do it."""
+    """The camera is off while Ziggy is awake. Say the spoken way to turn it on."""
+    hint=voice.video_hint(locale[:2])
     if locale.startswith('hi'):
-        return 'मेरा कैमरा अभी बंद है, इसलिए मैं यह नहीं कर सकता। जो मेरी देखरेख करते हैं, वे इसे फिर चालू कर सकते हैं।'
+        return 'मेरा कैमरा अभी बंद है, इसलिए मैं यह नहीं कर सकता। '+hint
     if locale.startswith('es'):
-        return ('Mi cámara está en pausa, así que ahora no puedo hacerlo. '
-                'La persona que me configuró puede volver a activarla.')
-    return ("My camera is paused, so I can't do that right now. "
-            "The person who set me up can turn it back on.")
+        return 'Mi cámara está apagada, así que ahora no puedo hacerlo. '+hint
+    return "My camera is off, so I can't do that right now. "+hint
 
 
 def reminders(question, folder):
@@ -253,9 +252,11 @@ class HomeActions:
             self.recent_until=0
             result=self.control('voice_mode',{'quiet':command=='sleep'},cancelled)
             if isinstance(result,dict) and result.get('motion_unavailable'):
-                return {'hi':'सिर नहीं हिल सका। वीडियो अभी बंद है।',
-                        'es':'No pude mover la cabeza. El vídeo sigue en pausa.'}.get(
-                            voice.language(question),"I couldn't move my head. Video is paused.")
+                stuck={'hi':'सिर नहीं हिल सका। वीडियो अभी बंद है।',
+                       'es':'No pude mover la cabeza. El vídeo sigue en pausa.'}.get(
+                           voice.language(question),"I couldn't move my head. Video is paused.")
+                # Awake with the camera off: say the spoken way to turn it on.
+                return stuck+' '+voice.video_hint(voice.language(question)) if command=='wake' else stuck
             if result:
                 return voice.voice_reply(command,voice.language(question))
             # Nothing changed. Say what is still true and what to do by voice.
@@ -287,6 +288,19 @@ class HomeActions:
             return "I heard you. Let's finish the safety check first."
         if voice.state():
             return ''
+        locale=voice.language(question)
+        if voice.video_on_command(question):
+            self.dialog.reset()
+            result=self.control('voice_video',{'enabled':True},cancelled)
+            return '' if cancelled() else voice.video_reply(result,locale)
+        if voice.unnamed_video_on(question):
+            # Nothing was turned on. Say how to ask.
+            return voice.video_hint(locale)
+        if voice.status_question(question):
+            state=self.control('voice_status',{},cancelled)
+            return '' if cancelled() else voice.status_reply(state,locale)
+        if voice.abilities_question(question):
+            return voice.abilities_reply(locale)
         if blocked := medication_guard(question):
             self.dialog.reset()
             return blocked

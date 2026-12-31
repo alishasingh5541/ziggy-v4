@@ -583,6 +583,91 @@ class PrivateHome(unittest.TestCase):
             self.assertIn(phrase,voice.standby_failed('wake',locale))
             self.assertEqual(voice.standby_command(phrase),'wake')
 
+    def wired_home(self):
+        home=HomeActions(self.folder)
+        home.control=lambda action,body,cancel:self.board.voice_control(action,body,False)
+        return home
+
+    def test_camera_comes_back_on_by_voice_only_with_the_name(self):
+        home=self.wired_home()
+        self.board.paused=True
+        self.assertIn('Ziggy, turn the camera on',home.answer('Turn the camera on.',lambda:False))
+        self.assertTrue(self.board.paused)
+        self.assertIn('checking for falls again',home.answer('Ziggy, turn the camera on.',lambda:False))
+        self.assertFalse(self.board.paused)
+        self.assertIn('already on',home.answer('Ziggy, turn the camera back on',lambda:False))
+        self.board.paused=True
+        self.assertIn('Vuelvo a estar atento',home.answer('Ziggy, enciende la cámara',lambda:False))
+        self.board.paused=True
+        self.assertIn('फिर से',home.answer('ज़िगी, कैमरा चालू करो',lambda:False))
+        self.assertFalse(self.board.paused)
+        for refused in ("Ziggy, don't turn the camera on", 'Ziggy, turn the camera off', 'He said Ziggy turn the camera on'):
+            self.board.paused=True
+            home.answer(refused,lambda:False)
+            self.assertTrue(self.board.paused,refused)
+
+    def test_camera_request_is_refused_in_standby_during_a_check_and_for_off(self):
+        self.board.paused=True
+        self.assertIsNone(self.board.voice_control('voice_video',{'enabled':True},True))
+        self.assertIsNone(self.board.voice_control('voice_video',{'enabled':False},False))
+        self.assertIsNone(self.board.voice_control('voice_video',{},False))
+        self.board.restore_camera=True
+        self.assertIsNone(self.board.voice_control('voice_video',{'enabled':True},False))
+        self.board.restore_camera=False
+        self.board.paused=False
+        self.assertTrue(self.board.voice_control('voice_mode',dict(quiet=True),False))
+        self.assertIsNone(self.board.voice_control('voice_video',{'enabled':True},False))
+        self.assertTrue(self.board.paused)
+        # Asleep, the request is not even heard as a command.
+        self.assertFalse(voice.allow_transcript('Ziggy, turn the camera on'))
+        self.assertEqual(self.wired_home().answer('Ziggy, turn the camera on',lambda:False),'')
+        self.assertTrue(self.board.paused)
+
+    def test_camera_request_that_the_observer_refuses_says_so(self):
+        home=self.wired_home()
+        self.board.paused=True
+        self.app.safety_active=lambda:True
+        self.assertIn("couldn't turn the camera on",home.answer('Ziggy, turn the camera on',lambda:False))
+        self.assertTrue(self.board.paused)
+        home.checking='one'
+        self.assertIn('safety check',home.answer('Ziggy, turn the camera on',lambda:False))
+
+    def test_status_question_gets_the_real_state(self):
+        home=self.wired_home()
+        self.assertIn("Yes, I'm working",home.answer('Are you working?',lambda:False))
+        self.board.paused=True
+        reply=home.answer('Ziggy, are you watching me?',lambda:False)
+        self.assertIn('camera is off',reply)
+        self.assertIn('Ziggy, turn the camera on',reply)
+        self.assertIn('cámara está apagada',home.answer('¿Estás funcionando?',lambda:False))
+        self.assertIn('कैमरा बंद है',home.answer('क्या कैमरा चालू है?',lambda:False))
+        self.board.paused=False
+        self.board.camera_health=SimpleNamespace(snapshot=lambda:{'state':'interrupted'})
+        self.assertIn('trouble with my camera',home.answer('Can you see me?',lambda:False))
+        self.board.camera_health=SimpleNamespace(snapshot=lambda:{'state':'live'})
+        self.assertIn("Yes, I'm working",home.answer('Is the camera on?',lambda:False))
+        # With no link to the client it does not guess.
+        self.assertIn("couldn't check my camera",HomeActions(self.folder).answer('Are you working?',lambda:False))
+        self.assertEqual(self.board.voice_control('voice_status',{},True)['video'],True)
+
+    def test_what_can_you_do_has_a_fixed_answer_that_promises_no_call(self):
+        home=HomeActions(self.folder)
+        reply=home.answer('What can you do?',lambda:False)
+        for part in ('read a letter','reminders','look for something',"can't call anyone yet",'Ziggy, go to sleep'):
+            self.assertIn(part,reply)
+        self.assertIn('Todavía no puedo llamar a nadie',home.answer('¿Qué puedes hacer?',lambda:False))
+        self.assertIn('फ़ोन नहीं कर सकता',home.answer('तुम क्या कर सकते हो?',lambda:False))
+
+    def test_waking_with_a_stuck_head_says_how_to_turn_the_camera_on(self):
+        home=self.wired_home()
+        self.board.rest_control=lambda quiet:False
+        asleep=home.answer('Ziggy go to sleep',lambda:False)
+        self.assertIn("couldn't move",asleep)
+        self.assertNotIn('turn the camera on',asleep)
+        awake=home.answer('Ziggy wake up',lambda:False)
+        self.assertIn("couldn't move",awake)
+        self.assertIn('Ziggy, turn the camera on',awake)
+
     def test_select_only_an_installed_recognizer(self):
         with patch.object(choices,'paths',return_value={'gemma12':self.folder}),patch.object(choices,'whisper_path',return_value=self.folder):
             selection=dict(choices.DEFAULT,recognizer='whisper_hi')

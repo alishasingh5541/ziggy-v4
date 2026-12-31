@@ -247,8 +247,9 @@ def main():
                             self.model,self.processor,without_channels,q,prior,rows,cancel,now)
                     def cancelled():
                         return self._check_stop(gen,ctx)
-                    from voice_commands import needs_interpretation
-                    if self._home.dialog.pending or standby_command(question) or needs_interpretation(question):
+                    from voice_commands import needs_interpretation, video_on_command
+                    if (self._home.dialog.pending or standby_command(question) or video_on_command(question)
+                            or needs_interpretation(question)):
                         if not final_control_turn(self.speculative_turns,ctx,cancelled):
                             ctx.cancelled=True
                             return
