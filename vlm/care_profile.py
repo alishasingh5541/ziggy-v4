@@ -1,7 +1,9 @@
 """One local profile with confirmed reminders and no medication advice."""
+import contextlib
 import json
 import os
 import re
+import shutil
 import threading
 import time
 import uuid
@@ -97,10 +99,48 @@ class CareStore:
         self.sessions = {}
         self.last_poll = None
         self.spoken_reminder = None
-        if self.path.exists():
-            data = json.loads(self.path.read_text())
-            self.profile = Profile.model_validate(data['profile'])
-            self.deliveries = data.get('deliveries', {})
+        self.storage_error = False
+        # None after a clean start. 'previous' or 'empty' if the saved file
+        # was unreadable and an older copy, or nothing, was loaded instead.
+        self.recovered = None
+        self.previous = self.path.with_name(self.path.stem + '.previous.json')
+        self.damaged = self.path.with_name(self.path.stem + '.damaged.json')
+        self.load()
+
+    def read(self, path):
+        data = json.loads(path.read_text())
+        profile = Profile.model_validate(data['profile'])
+        deliveries = data.get('deliveries', {})
+        if not isinstance(deliveries, dict):
+            raise ValueError('Unreadable delivery record')
+        return profile, deliveries
+
+    def load(self):
+        """A damaged file must not stop safety monitoring from starting.
+
+        This store is created when the observer starts. If it raised here,
+        nothing would run and nobody would be told. Set the damaged file
+        aside for a helper and fall back to the last copy that loaded.
+        """
+        if not self.path.exists():
+            return
+        try:
+            self.profile, self.deliveries = self.read(self.path)
+            return
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass
+        with contextlib.suppress(OSError):
+            os.replace(self.path, self.damaged)
+        try:
+            self.profile, self.deliveries = self.read(self.previous)
+            self.recovered = 'previous'
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            self.recovered = 'empty'
+            return
+        # Put the recovered copy back under the usual name. Other parts of
+        # Ziggy read that file directly, and so does the next start.
+        with contextlib.suppress(OSError):
+            self.persist()
 
     def persist(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -108,8 +148,24 @@ class CareStore:
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, 'w') as f:
             json.dump({'profile': self.profile.model_dump(), 'deliveries': self.deliveries}, f)
+            # Without this a power cut shortly after the rename can leave an
+            # empty file under the final name.
+            f.flush()
+            os.fsync(f.fileno())
         os.chmod(temp, 0o600)
+        if self.path.exists():
+            # Keep the version being replaced. It is the same private data,
+            # in the same folder, with the same permissions.
+            with contextlib.suppress(OSError):
+                shutil.copyfile(self.path, self.previous)
+                os.chmod(self.previous, 0o600)
         temp.replace(self.path)
+        with contextlib.suppress(OSError):
+            folder = os.open(self.path.parent, os.O_RDONLY)
+            try:
+                os.fsync(folder)
+            finally:
+                os.close(folder)
 
     def save(self, profile):
         with self.lock:
@@ -124,7 +180,9 @@ class CareStore:
 
     def delete(self):
         with self.lock:
-            self.path.unlink(missing_ok=True)
+            # Deleting the profile removes every copy of it.
+            for copy in (self.path, self.previous, self.damaged):
+                copy.unlink(missing_ok=True)
             self.profile = Profile()
             self.deliveries = {}
             self.sessions.clear()
@@ -239,9 +297,13 @@ class CareStore:
                 self.deliveries = {k:v for k,v in self.deliveries.items() if now-v['at'] < 8*86400}
                 try:
                     self.persist()
+                    self.storage_error = False
                 except OSError:
-                    for r in rows: self.deliveries.pop(r['id'], None)
-                    raise
+                    # A full or read-only disk must not silence a reminder or
+                    # stop the caller. It is spoken from memory, which still
+                    # prevents a repeat in this session. The cost is one
+                    # possible repeat if the app restarts within the minute.
+                    self.storage_error = True
             return rows
 
     def mark_spoken(self, identity):
@@ -259,7 +321,11 @@ class CareStore:
             identity,when=self.spoken_reminder
             if started<when or self.clock()-when>60 or self.deliveries.get(identity,{}).get('state')!='shown':
                 return None
-            self.acknowledge(identity)
+            try:
+                self.acknowledge(identity)
+            except OSError:
+                # Heard and noted in memory. A disk fault must not end the listener.
+                self.storage_error = True
             self.spoken_reminder=None
             return identity
 

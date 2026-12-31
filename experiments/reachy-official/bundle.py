@@ -100,7 +100,8 @@ def prepare():
                 f=Path(base)/name
                 if f.is_symlink() and (os.readlink(f).startswith('/') or not f.resolve(strict=True).is_relative_to(build)):
                     raise RuntimeError('Unportable link '+str(f.relative_to(build)))
-                if name in ('gemini-config.json','care-profile.json','safety-incidents.json','.env','token'):
+                if (name in ('gemini-config.json','care-profile.json','safety-incidents.json','.env','token')
+                        or name.startswith('care-profile.')):
                     raise RuntimeError('Private file in kit '+str(f.relative_to(build)))
         build.rename(final)
     return final

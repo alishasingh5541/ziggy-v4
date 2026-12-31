@@ -377,11 +377,25 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                         continue
                     item=reminders.get()
                 reminder=item.get('reminder',False)
-                samples=notice_samples(item['text'],item['locale'])
-                current=((lambda:reminder_blocked(incident,safety_waiting)) if reminder
-                         else (lambda:incident))
-                job=asyncio.run_coroutine_threadsafe(announce(handler,item,samples,current), stream._asyncio_loop)
-                if job.result(35):
+                delivered=False
+                try:
+                    samples=notice_samples(item['text'],item['locale'])
+                    current=((lambda:reminder_blocked(incident,safety_waiting)) if reminder
+                             else (lambda:incident))
+                    job=asyncio.run_coroutine_threadsafe(announce(handler,item,samples,current), stream._asyncio_loop)
+                    try:
+                        delivered=job.result(35)
+                    except Exception:
+                        job.cancel()
+                        raise
+                except Exception:
+                    # One sentence that could not be voiced must not end the
+                    # conversation, the camera checks and every later reminder.
+                    # The safety controller offers its prompt again and its
+                    # timers still escalate. A reminder is retried below.
+                    report('NOTICE_FAILED')
+                    stopping.wait(1)
+                if delivered:
                     if reminder: reminder_until=time.time()+30
                     speech.put(dict(kind='delivered',id=item['id'],reminder=reminder,incident=item.get('incident')))
                     report('NOTICE_DELIVERED')

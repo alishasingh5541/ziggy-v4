@@ -90,6 +90,9 @@ def serve(link, vlm):
     from native_voice.prompts import spoken as spoken_prompt
     restore_incident(safety)
     send('ready')
+    if app.care.recovered:
+        # The saved profile was unreadable. An older copy, or none, is in use.
+        print('LOCAL_PROFILE_RECOVERED' if app.care.recovered=='previous' else 'LOCAL_PROFILE_RESET',flush=True)
     stopping = threading.Event()
     frames = deque(maxlen=12)
     page_pause = PagePause()
@@ -98,6 +101,7 @@ def serve(link, vlm):
     pending = None
     last_review = None
     last_reminder = 0
+    schedule_fault = False
     scheduler_tick = 0
     in_flight = None
 
@@ -283,7 +287,16 @@ def serve(link, vlm):
                 last_reminder=now
                 # Keep the schedule clock running during a question. A reminder
                 # that comes due meanwhile is then caught up, not dropped.
-                for row in app.care.due(paused=waiting):
+                try:
+                    rows=app.care.due(paused=waiting)
+                    schedule_fault=False
+                except (OSError,ValueError,KeyError):
+                    # A schedule that cannot be read must not end fall checks.
+                    rows=[]
+                    if not schedule_fault:
+                        print('REMINDER_CHECK_FAILED',flush=True)
+                    schedule_fault=True
+                for row in rows:
                     send('prompt',id=row['id'], text=row['text'],locale=row['locale'],reminder=True)
             scheduler_tick=time.monotonic()
             if in_flight is not None:
