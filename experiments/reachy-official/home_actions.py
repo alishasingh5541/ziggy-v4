@@ -28,6 +28,7 @@ from room_search import search_room
 from medication import SCHEDULE, guard as medication_guard
 from spoken_messages import say
 import speaking
+import private_reminders
 
 
 def spoken_text(text):
@@ -171,6 +172,24 @@ class HomeActions:
             # "Okay, I'll speak more slowly" is not what anyone wants repeated.
             if not self.about_speaking:
                 self.last.note(''.join(said))
+
+    def private_reminder(self, question, cancelled):
+        """The detail of a private reminder that was just announced, or None."""
+        wanted=private_reminders.asked(question)
+        if not wanted:
+            return None
+        language,vague,named=wanted
+        pending=self.dialog.pending
+        if vague and (voice.state() or pending and time.monotonic()<self.dialog.expires):
+            return None
+        found=(self.control('voice_reminder_detail',{'recent':vague},cancelled) or {}).get('reminders')
+        if cancelled():
+            return ''
+        if not found:
+            return say('private.none',language) if voice.state() else None
+        self.dialog.reset()
+        return ' '.join(say('private.detail',language,time=item['time'],label=spoken_text(item['label']))
+                        for item in found)
 
     def speak_differently(self, change, again, language, cancelled):
         """Slower, louder and "say that again". Always a fixed local answer."""
@@ -344,6 +363,9 @@ class HomeActions:
                 return ''
             self.explained=self.checking
             return "I heard you. Let's finish the safety check first."
+        private=self.private_reminder(question,cancelled)
+        if private is not None:
+            return private
         if voice.state():
             return ''
         locale=voice.language(question)

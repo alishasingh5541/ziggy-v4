@@ -140,7 +140,7 @@ setImmediate(()=>{
   const daily={label:'Wake up',at:'07:00'}
   for(const schedule of [{},{repeat:'once',on:'2027-03-15'},
       {repeat:'weekly',days:[0,2,6]},{repeat:'monthly',on:'2027-03-15'},
-      {repeat:'yearly',on:'2027-05-03'}, {repeat:'interval',every_minutes:150,on:'2027-08-01'}]){
+      {repeat:'yearly',on:'2027-05-03'}, {private:true}, {repeat:'weekly',days:[1],private:true}, {repeat:'interval',every_minutes:150,on:'2027-08-01'}]){
     nodes.reminders=element()
     const source={...daily,...schedule}
     run('addReminder('+JSON.stringify(source)+')')

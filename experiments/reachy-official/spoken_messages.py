@@ -275,6 +275,52 @@ TEXT = {
         'es': 'Ahora no pude cambiarlo. Inténtalo otra vez en un momento.',
         'hi': 'मैं अभी यह नहीं बदल सका। थोड़ी देर में फिर कहिए।',
     },
+    # Private reminders. The announcement itself is in vlm/care_profile.py.
+    'private.detail': {
+        'en': 'Your reminder for {time}: {label}.',
+        'es': 'Tu recordatorio de las {time}: {label}.',
+        'hi': '{time} का आपका रिमाइंडर: {label}।',
+    },
+    'private.none': {
+        'en': "I don't have a reminder waiting for you.",
+        'es': 'No tienes ningún recordatorio pendiente.',
+        'hi': 'अभी आपके लिए कोई रिमाइंडर नहीं है।',
+    },
+    'private.which': {
+        'en': 'Which reminder do you mean? Please say its name, like: make the {label} reminder private.',
+        'es': '¿Qué recordatorio? Di su nombre, por ejemplo: haz privado el recordatorio {label}.',
+        'hi': 'कौन सा रिमाइंडर? उसका नाम बोलिए, जैसे: {label} वाला रिमाइंडर निजी कर दो।',
+    },
+    'private.no_reminders': {
+        'en': "You don't have any reminders yet.",
+        'es': 'Todavía no tienes recordatorios.',
+        'hi': 'अभी आपका कोई रिमाइंडर नहीं है।',
+    },
+    'private.already': {
+        'en': 'That one is already private.',
+        'es': 'Ese ya es privado.',
+        'hi': 'वह पहले से निजी है।',
+    },
+    'private.already_open': {
+        'en': 'That one is not private.',
+        'es': 'Ese no es privado.',
+        'hi': 'वह निजी नहीं है।',
+    },
+    'private.keep': {
+        'en': "Make this reminder private: {row}? I'll only say that you have a reminder, until you ask what it is. Say yes to confirm or no to cancel.",
+        'es': '¿Hago privado este recordatorio: {row}? Solo diré que tienes un recordatorio, hasta que me preguntes cuál es. Responde sí o no.',
+        'hi': 'क्या यह रिमाइंडर निजी कर दूँ: {row}? जब तक आप न पूछें, मैं सिर्फ़ इतना कहूँगा कि आपका एक रिमाइंडर है। हाँ या नहीं कहिए।',
+    },
+    'private.open': {
+        'en': "Stop keeping this reminder private: {row}? I'll say it out loud when it is due. Say yes to confirm or no to cancel.",
+        'es': '¿Dejo de mantener privado este recordatorio: {row}? Lo diré en voz alta cuando llegue la hora. Responde sí o no.',
+        'hi': 'क्या यह रिमाइंडर अब निजी न रखूँ: {row}? समय आने पर मैं इसे बोलकर बताऊँगा। हाँ या नहीं कहिए।',
+    },
+    'private.note': {
+        'en': "This one is private, so I'll only say that you have a reminder.",
+        'es': 'Este es privado, así que solo diré que tienes un recordatorio.',
+        'hi': 'यह निजी है, इसलिए मैं सिर्फ़ इतना कहूँगा कि आपका एक रिमाइंडर है।',
+    },
     'repeat.nothing': {
         'en': "I haven't said anything in the last few minutes.",
         'es': 'No he dicho nada en los últimos minutos.',

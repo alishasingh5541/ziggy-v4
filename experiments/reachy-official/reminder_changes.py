@@ -12,6 +12,8 @@ from zoneinfo import ZoneInfo
 
 from voice_commands import language, plain, addressed
 from session_controls import VLM
+from spoken_messages import say as fixed
+import private_reminders
 if str(VLM) not in sys.path:
     sys.path.append(str(VLM))
 from reminder_schedule import local_time, next_occurrence, validate
@@ -94,12 +96,16 @@ def checked_rows(rows,op,index,label,at,**schedule):
             re.search(r'[\x00-\x1f<>{}\[\]]',label) or
             not isinstance(at,str) or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d',at)):
         raise ValueError('Unusable label or time')
-    if set(schedule)-{'repeat','on','days','every_minutes'}:
+    private=schedule.pop('private',False)
+    if type(private)!=bool or set(schedule)-{'repeat','on','days','every_minutes'}:
         raise ValueError('Unknown calendar field')
     validate(schedule)
     row={'label':label.strip(),'at':at,**schedule}
-    if any(dict(r,label=plain(r['label']))==dict(row,label=plain(label)) for r in rows):
+    # The same reminder twice is refused even if only one of them is private.
+    if any({**r,'label':plain(r['label']),'private':private if i!=index else r.get('private',False)}==
+           {**row,'label':plain(label),'private':private} for i,r in enumerate(rows)):
         raise ValueError('Already saved')
+    if private:row['private']=True
     if op=='add':result.append(row)
     else:result[index]=row
     return result
@@ -175,7 +181,7 @@ Use daily for every day, weekly with "days" as weekday names like ["Tuesday","Th
 
 
 def extract_change(model,processor,generate,q,prior,rows,cancelled,now):
-    payload={'saved':[dict(index=i,**r) for i,r in enumerate(rows)],'previous_request':prior,
+    payload={'saved':[dict(index=i,**{k:v for k,v in r.items() if k!='private'}) for i,r in enumerate(rows)],'previous_request':prior,
              'local_now':now.strftime('%A %Y-%m-%d %H:%M'),'request':q}
     try:
         prompt=processor.apply_chat_template([{'role':'system','content':RULES},
@@ -202,7 +208,7 @@ def calendar_fields(result, source, old, at, now):
     date_hint=ONCE.search(source) or DATE_HINT.search(source)
     recurring=REPEAT.search(source)
     if old and not (relative or date_hint or recurring):
-        return at,{k:v for k,v in old.items() if k not in ('label','at')}
+        return at,{k:v for k,v in old.items() if k not in ('label','at','private')}
     # A bare clock time must not silently become a daily alarm if the
     # extraction omitted cadence or carried it over from a previous task.
     if not recurring and (date_hint or relative or anchor or (not old and mode=='daily')):
@@ -311,6 +317,13 @@ def timing(row,lang='en'):
 
 
 def prompt(change,rows,lang):
+    """The question before saving. A private reminder says what will be heard."""
+    if change['op']=='remove' or not change.get('private'):
+        return wording(change,rows,lang)
+    return fixed('private.note',lang)+' '+wording(change,rows,lang)
+
+
+def wording(change,rows,lang):
     if change.get('repeat') or change.get('on') or (change['op']!='add' and
             (rows[change['index']].get('repeat') or rows[change['index']].get('on'))):
         def describe(row):return f"{row['label']}, {timing(row,lang)}"
@@ -396,6 +409,16 @@ class ReminderDialog:
         wants=(INTENT.search(text) and not re.search(r"\bremind me (?:what|when|of my|which)\b",text,re.I) or
                (SCHEDULE.search(text) and not READ.search(text) and
                  (VERB.search(text) or TIME.search(text) or ONCE.search(text) or RELATIVE.search(text))))
+        # "Make it private" about the reminder that was just read back.
+        chosen=private_reminders.about_pending(text) if last and last.get('change') else None
+        if chosen is not None and last['change']['op']!='remove':
+            change={k:v for k,v in last['change'].items() if k!='private'}
+            if chosen:change['private']=True
+            return self.propose(dict(last,change=change),change,last['rows'],retry,cancelled)
+        wanted=private_reminders.toggle(text)
+        if wanted is not None:
+            return self.set_private(text,wanted,lang,retry,cancelled)
+        text,private=private_reminders.wording(text)
         correction=last and (TIME.search(text) or VERB.search(text) or ONCE.search(text) or
                              REPEAT.search(text) or DATE_HINT.search(text) or not last.get('change'))
         if not explicit and not wants and not correction:
@@ -425,7 +448,8 @@ class ReminderDialog:
             return say('Please give me one reminder at a time, with its date or repeat schedule. Nothing changed.',
                        'Dime un recordatorio a la vez, con fecha u horario.','एक बार में एक रिमाइंडर, दिन और समय बताइए।')
         source=(previous+' '+text).strip()[-900:]
-        pending=dict(source=source,lang=lang,revision=view['revision'])
+        private=private or (last.get('private') if correction else None)
+        pending=dict(source=source,lang=lang,revision=view['revision'],private=private)
         index=result.get('index',-1) if op!='add' else -1
         if op not in ('add','change','remove') or (op!='add' and (type(index)!=int or not 0<=index<len(rows))):
             self.pending=pending
@@ -450,6 +474,8 @@ class ReminderDialog:
         try:
             at,fields=calendar_fields(result,source,old,at,now) if op!='remove' else (
                 at,{k:v for k,v in old.items() if k not in ('label','at')})
+            fields.pop('private',None)
+            if private or old.get('private'):fields['private']=True
             change=dict(op=op,index=index,label=label,at=at,**fields)
             checked_rows(rows,**change)
             if op!='remove' and not next_occurrence(change,now):raise ValueError('Past time')
@@ -457,9 +483,37 @@ class ReminderDialog:
             self.pending=pending
             self.expires=time.monotonic()+45
             return clarify
+        return self.propose(pending,change,rows,retry,cancelled)
+
+    def propose(self,pending,change,rows,retry,cancelled,question=None):
+        """Read one change back. Only a yes after hearing it can save it."""
+        if cancelled():return ''
         token=secrets.token_hex(16)
         if not self.control('voice_readback',dict(token=token),cancelled):return retry
-        question=prompt(change,rows,lang)
-        self.pending=dict(pending,token=token,change=change,prompt=question)
+        question=question or prompt(change,rows,pending['lang'])
+        self.pending=dict(pending,token=token,change=change,prompt=question,rows=rows,asked=False)
         self.expires=time.monotonic()+45
         return question
+
+    def set_private(self,text,private,lang,retry,cancelled):
+        """Change only whether a saved reminder is private. No model is involved."""
+        if cancelled():return ''
+        view=self.control('voice_schedule',{},cancelled)
+        if not view:return retry
+        rows=view['reminders']
+        now=datetime.fromtimestamp(view['now'],ZoneInfo(view['time_zone']))
+        ahead=[i for i,row in enumerate(rows) if next_occurrence(row,now)]
+        if not ahead:return fixed('private.no_reminders',lang)
+        found=[i for i in private_reminders.matching(text,rows) if i in ahead]
+        if len(found)>1:
+            found=[i for i in found if bool(rows[i].get('private'))!=private] or found[:1]
+        if len(found)!=1:
+            return fixed('private.which',lang,label=rows[ahead[0]]['label'])
+        row=rows[found[0]]
+        if bool(row.get('private'))==private:
+            return fixed('private.already' if private else 'private.already_open',lang)
+        change=dict(op='change',index=found[0],**{k:v for k,v in row.items() if k!='private'})
+        if private:change['private']=True
+        question=fixed('private.keep' if private else 'private.open',lang,row=f"{row['label']}, {timing(row,lang)}")
+        return self.propose(dict(source=text,lang=lang,revision=view['revision'],private=private or None),
+                            change,rows,retry,cancelled,question)

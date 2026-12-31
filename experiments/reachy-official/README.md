@@ -18,6 +18,13 @@ The launcher listens for [macOS wake notifications](https://developer.apple.com/
 
 Wake recovery keeps the current session's mute, monitoring and following choices. It carries forward an unresolved check-in without saving audio, pictures or transcripts for recovery. Choosing **Put Reachy to sleep** keeps the robot parked through Mac wake until you choose **Wake Reachy**.
 
+### Speaking, waiting and private reminders
+
+- **After “I'm okay”.** If Ziggy still sees the person down, it asks once more after about a minute, then after 10 minutes, then every 20 minutes until they are up. Someone resting in bed is asked only the first time. This needs the camera on and a recent view of the person.
+- **Slow answers.** Ziggy says “Looking now” when a room search, a page or a lookup will take a while, and speaks again about every 12 seconds.
+- **How Ziggy speaks.** “Slower”, “faster”, “normal speed”, “louder”, “quieter” and “say that again” work without a name. The pace is kept across restarts. The robot keeps its own volume, and “quieter” stops at 40 out of 100.
+- **Private reminders.** Say “Set a private reminder to …” or “Make the pharmacy reminder private”, or tick Private in the dashboard. Ziggy then says only “you have a reminder”. Ask “Ziggy, what's my reminder?” within an hour to hear it. “What are my reminders?” still reads everything aloud. A version of Ziggy from before this feature cannot load a profile that holds a private reminder.
+
 ### Medication questions
 
 Ask “What are my reminders?” to hear upcoming one-time and repeating reminders. “What are my daily reminders?” selects only daily entries. To add a reminder, say “Remind me to return the books tomorrow at seven PM.” Listen to the proposed time, date and task and confirm one edit at a time. The [V2 home trial](../../NATIVEZIGGY-V2.md) lists the available schedules.

@@ -386,7 +386,13 @@ def allow_transcript(text, *, final=True):
         return False
     if incident_status() in ('checking','alert'):
         return True
-    return standby_command(text)=='wake' or direct_help(text)
+    if standby_command(text)=='wake' or direct_help(text):
+        return True
+    # Reminders stay on in standby, so a private one must be answerable too.
+    # Only with the name, in the words the announcement itself gives.
+    from private_reminders import asked
+    wanted=asked(text)
+    return bool(wanted and wanted[2] and not wanted[1])
 
 
 def alert_reply(question, *, failed=False):

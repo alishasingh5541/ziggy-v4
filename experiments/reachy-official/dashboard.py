@@ -36,6 +36,9 @@ def control(app, action, body):
             # local simulation is available. Never store the overheard words.
             app.safety.voice_help(None)
             return {'status':'raised'}
+    if action=='voice_reminder_detail':
+        # Only what was already announced without its name, and only on request.
+        return {'reminders':app.care.private_details(recent=body.get('recent') is True)}
     if action=='voice_schedule':
         if app.safety_active():raise ValueError
         return schedule_view(app)
@@ -184,6 +187,11 @@ class Dashboard:
             if self.volume is None or body.get('change') not in ('louder','quieter'):
                 return None
             return self.volume(body['change'])
+        if action=='voice_reminder_detail':
+            # Also in standby, where reminders are still announced.
+            if active:return None
+            result=self.request(action,body,timeout=3)
+            return result.get('data') if result.get('ok') else None
         if action=='voice_video':
             # Only the direction that restores fall checks. Turning them off
             # by voice stays with "Ziggy, go to sleep".

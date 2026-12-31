@@ -107,6 +107,7 @@ Put Reachy to sleep</button>
 </div><div class="selections"><label>Time zone<input id="time_zone" required></label>
 <label>Reminder language<select id="reminder_locale"><option value="en_US">English</option><option value="es_ES">Spanish</option><option value="hi_IN">Hindi</option></select></label></div>
 <h2>Reminders</h2><p class="note">Try “Remind me to call tomorrow at 5 PM” or “Remind me to water the plants every Saturday at 9 AM.” Wait for Ziggy to repeat the schedule, then say yes to save or no to cancel.</p>
+<p class="note">For a private reminder, Ziggy says only “you have a reminder”. Ask “Ziggy, what’s my reminder?” to hear it. By voice: “Make the pharmacy reminder private.”</p>
 <p class="note">Times use your profile time zone. Reminders run while Ziggy is active or in voice standby. Full sleep stops delivery.</p>
 <p role="status" id="scheduleNote" class="note"></p><button id="refreshSchedule" type="button" hidden>Reload saved profile</button><div id="reminders"></div>
 <button id="add" type="button" class="secondary">Add reminder</button>
@@ -398,6 +399,10 @@ function addReminder(r={}){
   holder.append(box,name);days.append(holder)
   return box
  })
+ const only=document.createElement('label'),hidden=document.createElement('input')
+ hidden.type='checkbox';hidden.checked=!!r.private
+ only.title='Ziggy says only “you have a reminder”, and tells you which one when you ask.'
+ only.append(hidden,'Private')
  function update(){
   const weekly=repeat.value==='weekly'
   days.hidden=!weekly
@@ -415,11 +420,12 @@ function addReminder(r={}){
   if(date.value)item.on=date.value
   if(repeat.value==='weekly')item.days=week.flatMap((b,i)=>b.checked?[i]:[])
   if(repeat.value==='interval')item.every_minutes=Number(interval.value)
+  if(hidden.checked)item.private=true
   return item
  }
  const del=document.createElement('button')
  del.type='button';del.className='secondary';del.textContent='Remove';del.onclick=()=>{row.remove();profileDirty=true;$('confirm').checked=false}
- row.append(del,days);update();$('reminders').append(row)
+ row.append(del,days,only);update();$('reminders').append(row)
 }
 const fields=['name','location','wake','sleep','time_zone','reminder_locale']
 let currentModels=null, changing=false, inspecting=false, statusReady=false

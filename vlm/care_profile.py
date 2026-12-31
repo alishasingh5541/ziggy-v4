@@ -24,6 +24,8 @@ class Reminder(BaseModel):
     on: str = Field(default='', exclude_if=lambda v: not v)
     days: list[int] = Field(default_factory=list, exclude_if=lambda v: not v)
     every_minutes: int = Field(default=0, exclude_if=lambda v: not v)
+    # Say only that there is a reminder. Its name is given when asked for.
+    private: bool = Field(default=False, exclude_if=lambda v: not v)
 
     @model_validator(mode='after')
     def valid_schedule(self):
@@ -96,6 +98,21 @@ REPORT = {
 INTRO = {'en_US':'this is your reminder', 'es_ES':'este es tu recordatorio', 'hi_IN':'यह आपका रिमाइंडर है'}
 LATE_INTRO = {'en_US':'this reminder was due at {time}', 'es_ES':'este recordatorio era para las {time}',
               'hi_IN':'यह रिमाइंडर {time} का था'}
+
+# A private reminder never holds its name, and says how to hear it.
+PRIVATE = {
+    'en_US': "you have a reminder. To hear it, say: Ziggy, what's my reminder?",
+    'es_ES': 'tienes un recordatorio. Para oírlo, di: Ziggy, ¿cuál es mi recordatorio?',
+    'hi_IN': 'आपका एक रिमाइंडर है। सुनने के लिए कहिए: ज़िगी, मेरा रिमाइंडर क्या है?',
+}
+LATE_PRIVATE = {
+    'en_US': "you had a reminder at {time}. To hear it, say: Ziggy, what's my reminder?",
+    'es_ES': 'tenías un recordatorio a las {time}. Para oírlo, di: Ziggy, ¿cuál es mi recordatorio?',
+    'hi_IN': '{time} पर आपका एक रिमाइंडर था। सुनने के लिए कहिए: ज़िगी, मेरा रिमाइंडर क्या है?',
+}
+PRIVATE_LABEL = {'en_US': 'a private reminder', 'es_ES': 'un recordatorio privado', 'hi_IN': 'एक निजी रिमाइंडर'}
+DETAIL_WINDOW = 3600    # "what's my reminder?" gives a private one announced this recently
+DETAIL_RECENT = 180     # and "what is it?" one announced this recently
 
 
 def spoken_time(at):
@@ -370,7 +387,10 @@ class CareStore:
                     if now - record['at'] > LATE_WINDOW:
                         record['state'] = 'missed'
                         changed = True
-                        if 'text' not in record:
+                        # The name of a deleted private one must not come out here.
+                        gone = record.get('private') and all(
+                            r.label.casefold() != record['label'].casefold() for r in self.profile.reminders)
+                        if 'text' not in record and not gone:
                             unsaid.append((record.get('label', ''), record.get('time', '')))
                     elif now - record.get('offered', record['at']) >= RETRY_EVERY:
                         record['offered'] = now
@@ -395,15 +415,25 @@ class CareStore:
                 if track:
                     record = {'at': now, 'state': 'due', 'offered': now, 'label': r.label, 'time': at,
                               'due': due.timestamp()}
+                    if r.private:
+                        record['private'] = True
                     rows.append(self.offer(key, record, now))
                 else:
                     record = {'at': now, 'state': 'shown'}
-                    rows.append({'id':key, 'label':r.label, 'at':at, 'locale':self.profile.reminder_locale,
-                                 'text': f'{self.spoken_name()}{INTRO[self.profile.reminder_locale]}: {r.label}.'})
+                    if r.private:
+                        record.update(label=r.label, time=at, private=True, spoken=now)
+                        text = PRIVATE[self.profile.reminder_locale]
+                    else:
+                        text = f'{INTRO[self.profile.reminder_locale]}: {r.label}.'
+                    rows.append({'id':key, 'label':'' if r.private else r.label, 'at':at,
+                                 'locale':self.profile.reminder_locale, 'text': self.spoken_name()+text})
                 self.deliveries[key] = record
             if unsaid:
                 key = f'missed|{int(now)}'
                 record = {'at': now, 'state': 'due', 'offered': now, 'text': self.report(unsaid)}
+                hidden = [[label, at] for label, at in unsaid if self.is_private(label)]
+                if hidden:
+                    record['details'] = hidden
                 self.deliveries[key] = record
                 rows.append(self.offer(key, record, now))
             if rows or changed:
@@ -428,9 +458,34 @@ class CareStore:
         if 'text' in record:
             return {'id': key, 'label': '', 'at': '', 'locale': locale, 'text': record['text'], 'report': True}
         late = now - record.get('due', now) > LATE_AFTER
+        if record.get('private') or self.is_private(record['label']):
+            # Also one that was made private after it was first offered.
+            record['private'] = True
+            text = LATE_PRIVATE[locale].format(time=spoken_time(record['time'])) if late else PRIVATE[locale]
+            return {'id': key, 'label': '', 'at': record['time'], 'locale': locale, 'late': late,
+                    'text': self.spoken_name()+text}
         intro = LATE_INTRO[locale].format(time=spoken_time(record['time'])) if late else INTRO[locale]
         return {'id': key, 'label': record['label'], 'at': record['time'], 'locale': locale, 'late': late,
                 'text': f"{self.spoken_name()}{intro}: {record['label']}."}
+
+    def is_private(self, label):
+        return any(r.private and r.label.casefold() == label.casefold() for r in self.profile.reminders)
+
+    def private_details(self, recent=False):
+        """Private reminders announced lately, oldest first. Only for someone who asks."""
+        with self.lock:
+            now = self.clock()
+            found = {}
+            for record in self.deliveries.values():
+                said = record.get('spoken') or (record.get('offered') if record.get('state') == 'due' else None)
+                if said is None or not 0 <= now-said <= (DETAIL_RECENT if recent else DETAIL_WINDOW):
+                    continue
+                listed = record.get('details') or (
+                    [[record['label'], record['time']]] if record.get('private') else [])
+                for label, at in listed:
+                    found[label, at] = max(said, found.get((label, at), 0))
+            return [{'label': label, 'time': spoken_time(at)}
+                    for label, at in sorted(found, key=found.get)][-3:]
 
     def missed_while_away(self, begin, end, now):
         """Record what came due between two times and was never offered."""
@@ -456,6 +511,7 @@ class CareStore:
         one, many, single, repeated, more = REPORT[self.profile.reminder_locale]
         counts = {}
         for label, at in unsaid:
+            label = PRIVATE_LABEL[self.profile.reminder_locale] if self.is_private(label) else label
             counts.setdefault(label, []).append(at)
         parts = [single.format(label=label, time=spoken_time(times[0])) if len(times) == 1 and times[0]
                  else repeated.format(label=label, count=len(times)) if len(times) > 1 else label
