@@ -245,7 +245,7 @@ def restore_incident(safety):
     for entry in reversed(safety.events):
         if entry.get('id') != identity:
             continue
-        if entry['event']=='acknowledged' or entry.get('outcome')=='okay':
+        if entry['event'] in ('acknowledged','stood_down') or entry.get('outcome')=='okay':
             return
         if entry.get('outcome')=='help':
             pending['status']='alert'

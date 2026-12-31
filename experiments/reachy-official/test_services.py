@@ -360,5 +360,78 @@ class ServiceTest(unittest.TestCase):
         time.sleep(.2)
         self.assertEqual(self.app.safety.snapshot()['incident']['state'],'checking')
 
+    def schedule_plants(self):
+        """Save a 6:30 pm reminder with the schedule clock one minute before it."""
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        before=datetime(2026,12,10,18,29,0,tzinfo=ZoneInfo('America/Los_Angeles')).timestamp()
+        self.app.care.clock=lambda:before
+        self.assertTrue(self.dashboard('profile',profile={'reminders':[{'at':'18:30','label':'Water the plants'}]},confirmed=True)['ok'])
+        return before
+
+    def test_reminder_is_spoken_while_an_alert_waits_for_someone_to_answer(self):
+        before=self.schedule_plants()
+        now=time.time()
+        write(self.peer,kind='spoken',incident=None,text='I need help.',start=now-.2,end=now)
+        event=self.next()
+        self.assertEqual((event['state'],event['waiting']),('alert',True))
+        alert=self.next()
+        self.assertIn('No call',alert['text'])
+        write(self.peer,kind='delivered',id=alert['id'],incident=alert['incident'])
+        # The alert has been spoken. It stays open but is no longer mid-question.
+        event=self.next()
+        self.assertEqual((event['state'],event['id'],event['waiting']),('alert',alert['incident'],False))
+        self.app.care.clock=lambda:before+72
+        self.peer.settimeout(7)
+        reminder=self.next()
+        self.assertTrue(reminder['reminder'])
+        self.assertIn('Water the plants',reminder['text'])
+        self.assertEqual(self.app.safety.snapshot()['incident']['state'],'alert')
+
+    def test_reminder_due_during_a_safety_question_is_caught_up_afterwards(self):
+        before=self.schedule_plants()
+        prompt=self.open()
+        time.sleep(5.5)
+        # It comes due, and 90 seconds pass, while the question is still open.
+        self.app.care.clock=lambda:before+150
+        time.sleep(5.5)
+        self.assertEqual(self.dashboard('status')['data']['incident']['state'],'checking')
+        self.speak(prompt,"Yes, I'm okay.")
+        self.assertEqual(self.next()['state'],'resolved')
+        self.peer.settimeout(7)
+        reminder=self.next()
+        self.assertTrue(reminder['reminder'])
+        self.assertIn('Water the plants',reminder['text'])
+
+
+class ReminderPriority(unittest.TestCase):
+    def play(self,blocked):
+        import asyncio
+        from types import SimpleNamespace
+        from services import announce
+        done=asyncio.Event()
+        done.set()
+        handler=SimpleNamespace(playback_epoch=1,playback_pending_frames=0,playback_until=0,
+                                playback_frame_epochs={},_response_done_event=done)
+        async def run():
+            handler.output_queue=asyncio.Queue()
+            job=asyncio.ensure_future(announce(handler,dict(reminder=True),b'\0\0'*160,blocked))
+            done,_=await asyncio.wait([job],timeout=.2)
+            if done:
+                return job.result(),False
+            # The speaker took the samples. Report them as played.
+            played=not handler.output_queue.empty()
+            handler.playback_pending_frames=0
+            return await job,played
+        return asyncio.run(run())
+
+    def test_only_a_safety_question_holds_a_reminder_back(self):
+        from services import reminder_blocked
+        self.assertFalse(reminder_blocked(None,False))
+        self.assertTrue(reminder_blocked('incident',True))
+        self.assertFalse(reminder_blocked('incident',False))
+        self.assertEqual(self.play(lambda:reminder_blocked('incident',True)),(False,False))
+        self.assertEqual(self.play(lambda:reminder_blocked('incident',False)),(True,True))
+
 
 if __name__=='__main__':unittest.main()

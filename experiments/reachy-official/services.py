@@ -92,6 +92,15 @@ async def wait_for_audio(handler, timeout):
     return True
 
 
+def reminder_blocked(incident, waiting):
+    """A reminder yields to a safety question, not to an alert already spoken.
+
+    An open alert can last a long time. Holding every reminder until someone
+    answers it would trade one risk for another.
+    """
+    return bool(incident and waiting)
+
+
 async def announce(handler, event, audio, current_incident):
     """Send a local notice through Reachy's player and leave its microphone live."""
     import numpy as np
@@ -138,6 +147,9 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
     reminders=queue.SimpleQueue()
     from voice_commands import direct_help
     incident=None
+    # True while a safety question is being asked or its reply window is open.
+    # An open alert that is not mid-question must not hold back a reminder.
+    safety_waiting=False
     # The camera IPC channel also carries check-in state. Serialize all writes
     # off the observer thread so large page images never stall safety delivery.
     replies=queue.SimpleQueue()
@@ -294,7 +306,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                 feed.close()
 
     def receive():
-        nonlocal incident,last_review,problems
+        nonlocal incident,safety_waiting,last_review,problems
         try:
             for line in events:
                 event=json.loads(line)
@@ -315,6 +327,8 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                     report('REVIEW_ERROR')
                 elif event['kind']=='incident':
                     incident=event['id']
+                    # An observer that does not say is treated as mid-question.
+                    safety_waiting=bool(incident and event.get('waiting',True))
                     if incident:
                         dashboard.delivery.cancel()
                         dashboard.clear_photo()
@@ -348,13 +362,15 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                 try:
                     item=pending.get(timeout=.12)
                 except queue.Empty:
-                    if (incident or reminders.empty() or handler.playback_pending_frames or
+                    if (reminder_blocked(incident,safety_waiting) or reminders.empty() or handler.playback_pending_frames or
                             handler.playback_until>time.monotonic() or not handler._response_done_event.is_set()):
                         continue
                     item=reminders.get()
                 reminder=item.get('reminder',False)
                 samples=notice_samples(item['text'],item['locale'])
-                job=asyncio.run_coroutine_threadsafe(announce(handler,item,samples,lambda:incident), stream._asyncio_loop)
+                current=((lambda:reminder_blocked(incident,safety_waiting)) if reminder
+                         else (lambda:incident))
+                job=asyncio.run_coroutine_threadsafe(announce(handler,item,samples,current), stream._asyncio_loop)
                 if job.result(35):
                     if reminder: reminder_until=time.time()+30
                     speech.put(dict(kind='delivered',id=item['id'],reminder=reminder,incident=item.get('incident')))

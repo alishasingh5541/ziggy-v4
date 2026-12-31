@@ -154,6 +154,19 @@ def explicit_reply(text):
 UNANSWERED_ALERT = ('Test alert. I could not confirm your safety. No call is being placed. '
                     'Please tell me whether you are okay or need help.')
 
+# The person may be unable to answer, and nobody may be near the dashboard.
+# An open alert is therefore repeated on a back-off, and an unanswered alert
+# or parked check-in stands down once the room has looked ordinary for long
+# enough. Standing down is not an all-clear. Nothing is recorded as
+# acknowledged and the next concern opens a fresh incident.
+ALERT_REMINDER = ('The test alert is still open. No call has been placed. '
+                  'Please tell me whether you are okay or need help.')
+ALERT_REPEATS = (60, 120, 300, 600)  # seconds after each delivery. The last value recurs.
+PROMPT_RETRY = 45    # offer a safety prompt again if it was never played
+ALERT_QUIET = 600    # continuous ordinary reviews before an unanswered alert stands down
+SOFT_QUIET = 120     # the same for an unanswered soft check-in
+UNSEEN_LIMIT = 3600  # no usable review for this long, such as video off or a blocked view
+
 
 class SafetyController:
     def __init__(self, path, clock=time.time):
@@ -231,6 +244,11 @@ class SafetyController:
                 self.last_assessment={'at':self.clock(),'observed_through':end,**assessment.model_dump()}
                 self.last_review=self.clock(); self.health='active' if assessment.verdict!='unknown' else 'view uncertain'
             if assessment.verdict=='no_event' and assessment.new_event is None:self.cooldown=0
+            if self.incident and self.incident['state']!='resolved' and not simulated:
+                # Only an unbroken run of ordinary views counts toward standing
+                # down. A concern or an unreadable view starts the count again.
+                if assessment.verdict=='no_event':self.incident.setdefault('quiet_since',self.clock())
+                else:self.incident.pop('quiet_since',None)
             if assessment.verdict not in {'fall','possible'}:return self.snapshot()
             label=assessment.hazard.replace('_',' ')
             reason=('Visible ' if assessment.verdict=='fall' else 'Possible ')+label
@@ -252,6 +270,7 @@ class SafetyController:
             if self.incident and self.incident['state']!='resolved':
                 self.last_disposition='existing_active_incident'
                 self.incident['latest_concern']=max(end,self.incident.get('latest_concern',self.incident['end']))
+                self.incident['concern_at']=self.clock()
                 if assessment.verdict=='possible' and assessment.check_in_level=='direct' and self.incident.get('check_in_level')=='soft':
                     self.incident.pop('late_reply_after',None)
                     self.incident.update(check_in_level='direct',attempt=1,awaiting_response=True,
@@ -281,6 +300,8 @@ class SafetyController:
                 if i['announcement'] is not None:
                     i.pop('processing_until',None)
                     i.update(announcement=None,delivery_deadline=None,deadline=self.clock()+10 if i.get('awaiting_response') else None)
+                    if i['state']=='alert' and not i.get('awaiting_response'):
+                        i['repeat_at']=self.clock()+self._repeat_interval(i)
                     self.record({'event':'checkin_interrupted' if interrupted else 'checkin_delivered',
                                  'id':identity,'announcement_id':announcement_id})
             return self.snapshot()
@@ -397,6 +418,53 @@ class SafetyController:
             self.cooldown=self.clock()+20;self.record({'event':'acknowledged','id':identity})
             return self.snapshot()
 
+    @staticmethod
+    def _repeat_interval(i):
+        return ALERT_REPEATS[min(i.get('repeats',0),len(ALERT_REPEATS)-1)]
+
+    def _settle(self, i, now):
+        """Repeat an open alert and stand down an incident that nobody answered.
+
+        Only runs once the reply window has closed. A reply window, its timers
+        and the escalation to an alert are unchanged.
+        """
+        if i['awaiting_response']:
+            # A new question restarts the count. Its own timers apply first.
+            i.pop('repeat_at',None)
+            i.pop('unanswered_since',None)
+            return
+        alert=i['state']=='alert'
+        quiet=i.get('quiet_since')
+        unanswered=i.get('late_reply_after')
+        if unanswered is None:
+            unanswered=i.setdefault('unanswered_since',now)
+        unseen=now-max(unanswered,i.get('concern_at') or 0)
+        if (quiet is not None and now-quiet>=(ALERT_QUIET if alert else SOFT_QUIET)) or unseen>=UNSEEN_LIMIT:
+            # Drop the incident instead of resolving it. A resolved incident is
+            # treated elsewhere as one the person acknowledged, and this is not.
+            self.record({'event':'stood_down','id':i['id'],'state':i['state'],'reason':i.get('reason'),
+                         'cause':'ordinary_views' if unseen<UNSEEN_LIMIT else 'no_review'})
+            self.incident=None
+            self.rest_view=None
+            self.posture_log.clear()
+            self.cooldown=0
+            return
+        if i.get('announcement'):
+            # A prompt that never played is offered again instead of going silent.
+            if i.get('offered_id')!=i['announcement_id']:
+                i.update(offered_id=i['announcement_id'],offered_at=now)
+            elif now-i['offered_at']>=PROMPT_RETRY:
+                i['announcement_id']=uuid.uuid4().hex
+                i.update(offered_id=i['announcement_id'],offered_at=now)
+            return
+        if alert:
+            due=i.get('repeat_at')
+            if due is None:
+                i['repeat_at']=now+self._repeat_interval(i)
+            elif now>=due:
+                i.update(announcement=ALERT_REMINDER,announcement_id=uuid.uuid4().hex,
+                         repeats=i.get('repeats',0)+1,repeat_at=None)
+
     def snapshot(self):
         with self.lock:
             now=self.clock();i=self.incident
@@ -413,6 +481,8 @@ class SafetyController:
                         i.update(state='alert',awaiting_response=False,late_reply_after=now,reason='No clear response or check-in unavailable',deadline=None,delivery_deadline=None,
                                  announcement=UNANSWERED_ALERT,announcement_id=uuid.uuid4().hex)
                     self.record({'event':'timeout','id':i['id'],'state':i['state']})
+                self._settle(i,now)
+                i=self.incident
             health=self.health
             through=(self.last_assessment or {}).get('observed_through')
             if self.enabled and health=='active' and through is not None and now-through>8:health='video review delayed'

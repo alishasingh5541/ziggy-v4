@@ -258,8 +258,11 @@ def serve(link, vlm):
             snapshot=safety.snapshot()
             i=snapshot['incident'] or {}
             active=i.get('state') in ('checking','alert')
+            # A question is being asked or its reply window is open. Outside
+            # that window an open incident must not hold back a reminder.
+            waiting=active and bool(i.get('awaiting_response') or i.get('announcement'))
             now=time.monotonic()
-            token=(i.get('id'),i.get('state'),i.get('announcement_id'))
+            token=(i.get('id'),i.get('state'),i.get('announcement_id'),waiting)
             if token!=last:
                 save_state('session-check', identity=i.get('id') if active else None,
                            status=i.get('state'), attempt=i.get('attempt'),
@@ -268,13 +271,15 @@ def serve(link, vlm):
                     with frame_lock:
                         page_pause.until=0.
                 last=token
-                send('incident', id=i.get('id') if active else None, state=i.get('state'))
+                send('incident', id=i.get('id') if active else None, state=i.get('state'), waiting=waiting)
             if active and i.get('announcement') and pending!=i['announcement_id']:
                 pending=i['announcement_id']
                 send('prompt',id=pending,incident=i['id'],text=i['announcement'],locale='en')
-            if now-last_reminder>5 and not active:
+            if now-last_reminder>5:
                 last_reminder=now
-                for row in app.care.due():
+                # Keep the schedule clock running during a question. A reminder
+                # that comes due meanwhile is then caught up, not dropped.
+                for row in app.care.due(paused=waiting):
                     send('prompt',id=row['id'], text=row['text'],locale=row['locale'],reminder=True)
             scheduler_tick=time.monotonic()
             if in_flight is not None:
