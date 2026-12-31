@@ -18,7 +18,7 @@ KIT=Path.home()/'Library/Application Support/Native Ziggy Installer'
 SITE=Path('lib/python3.12/site-packages')
 FILES=('voice_commands.py','speech_options.py','reminder_changes.py','session_controls.py','client.py','gemma_stream.py','intent_router.py','page_reader.py','document_camera.py','local_questions.py','home_actions.py','local_voice.py','local_speech.swift',
        'dashboard.py','dashboard.html','observe.py','services.py','follow.py','onboard.py','front_clearance.py','run.py','check.py','preflight.py',
-       'wired_video.py','camera_health.py','room_search.py','medication.py','wake_recovery.py','wake_agent.swift',
+       'wired_video.py','camera_health.py','coverage.py','room_search.py','medication.py','wake_recovery.py','wake_agent.swift',
        'speech-versions.txt','app-versions.txt')
 UI_FILES=('index.html','app.py','care_profile.py','reminder_schedule.py','rest_continuity.py','safety.py',
           'cosmos_safety.py','document_reading.py','read_document.swift','gemini_fallback.py')

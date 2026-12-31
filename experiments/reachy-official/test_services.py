@@ -146,6 +146,18 @@ class ServiceTest(unittest.TestCase):
             self.speak(prompt,"I'm okay")
             self.assertEqual(self.next()['state'],'resolved')
 
+    def test_review_says_whether_it_could_see_the_room(self):
+        health=iter(['view uncertain','active'])
+        def review(group):
+            self.app.safety.health=next(health)
+        with patch.object(self.app,'safety_review',review):
+            for expected in (True,False):
+                for _ in range(4):
+                    write(self.peer,kind='frame',sample=dict(captured_at=time.time(),frame='room'))
+                    time.sleep(.01)
+                event=self.next()
+                self.assertEqual((event['kind'],event['uncertain']),('reviewed',expected))
+
     def test_elapsed_gap_discards_partial_batch_without_an_explicit_reset(self):
         seen=[]
         with patch.object(self.app,'safety_review',lambda group:seen.extend(f.frame for f in group.frames)):

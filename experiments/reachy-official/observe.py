@@ -308,8 +308,11 @@ def serve(link, vlm):
                     send('review_error')
                 else:
                     trace=(app.state.get('result') or {}).get('safety_trace',{})
+                    # "View uncertain" is the model's answer, or the no-detail
+                    # check, for a picture that cannot show a person.
                     send('reviewed',disposition=trace.get('disposition'),
-                         frame_times=trace.get('frame_times',[]))
+                         frame_times=trace.get('frame_times',[]),
+                         uncertain=safety.health=='view uncertain')
                 in_flight=None
             if safety.enabled and app.state['phase']!='running' and not waiting_for_view.is_set():
                 with frame_lock:

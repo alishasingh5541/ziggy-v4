@@ -18,6 +18,7 @@ import wave
 
 from run import HERE, ROBOT, VLM, options
 from camera_health import CameraHealth, GAP, spoken_warning
+from coverage import Coverage, message as coverage_message, quiet_hours
 
 
 def report(name):
@@ -195,6 +196,8 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
     # True while a safety question is being asked or its reply window is open.
     # An open alert that is not mid-question must not hold back a reminder.
     safety_waiting=False
+    # Whether the latest review could see the room. None when not known.
+    view_uncertain=None
     # The camera IPC channel also carries check-in state. Serialize all writes
     # off the observer thread so large page images never stall safety delivery.
     replies=queue.SimpleQueue()
@@ -351,7 +354,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                 feed.close()
 
     def receive():
-        nonlocal incident,safety_waiting,last_review,problems
+        nonlocal incident,safety_waiting,last_review,problems,view_uncertain
         try:
             for line in events:
                 event=json.loads(line)
@@ -361,14 +364,17 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                         health.reset(not event['monitor'])
                         last_review=time.monotonic()
                         problems=0
+                        view_uncertain=None
                 elif event['kind']=='reviewed':
                     if last_review==started: report('REVIEW_READY')
                     last_review=time.monotonic()
                     if event.get('frame_times'):
                         health.reviewed(last_review-(time.time()-event['frame_times'][0])+.005)
                     problems=0
+                    view_uncertain=event.get('uncertain')
                 elif event['kind']=='review_error':
                     problems+=1
+                    view_uncertain=None
                     report('REVIEW_ERROR')
                 elif event['kind']=='incident':
                     incident=event['id']
@@ -481,6 +487,50 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
                 report('VIDEO_WARNING_FAILED')
             stopping.wait(1)
 
+    def watch_coverage():
+        """Say when fall checks are not covering the room. See coverage.py."""
+        coverage=Coverage()
+        logged=None
+        quiet=False
+        quiet_checked=0.
+        while not stopping.wait(1):
+            now=time.monotonic()
+            if now-quiet_checked>=60:
+                quiet_checked=now
+                quiet=quiet_hours()
+            # Asleep by request is not a gap to announce. Neither is a wake in progress.
+            off=dashboard.paused and not dashboard.quiet and not dashboard.restore_camera
+            known=not (dashboard.paused or dashboard.reading or dashboard.searching or incident
+                       or health.snapshot()['state']!='live' or now-last_review>10)
+            coverage.update(off,view_uncertain if known else None)
+            lasting=coverage.lasting()
+            if lasting!=logged:
+                # Logged even when nothing is said, such as during sleeping hours.
+                report({'off':'COVERAGE_OFF','blocked':'COVERAGE_BLOCKED',None:'COVERAGE_RESTORED'}[lasting])
+                logged=lasting
+            kind=coverage.due(quiet)
+            def busy():
+                return bool(stopping.is_set() or incident or dashboard.reading or dashboard.searching
+                            or dashboard.quiet or coverage.due(quiet)!=kind)
+            if (not kind or busy() or not stream._asyncio_loop or not handler.connection
+                    or handler.playback_pending_frames or handler.playback_until>time.monotonic()
+                    or not handler._response_done_event.is_set()):
+                continue
+            try:
+                locale=spoken_locale()
+                audio=notice_samples(coverage_message(kind,locale),locale)
+                if not audio or busy():
+                    continue
+                # Low priority, like the camera warning. Never interrupts an answer.
+                task=asyncio.run_coroutine_threadsafe(
+                    announce(handler,dict(reminder=True),audio,busy),stream._asyncio_loop)
+                if task.result(20):
+                    coverage.said(kind)
+                    report('COVERAGE_NOTICE_SPOKEN')
+            except Exception:
+                report('COVERAGE_NOTICE_FAILED')
+                stopping.wait(5)
+
     def page_cue(locale,cancelled):
         if cancelled() or not dashboard.reading:
             return
@@ -521,7 +571,7 @@ def monitor(robot, stream, link, events, stopping, dashboard, manager):
         threading.Thread(target=read_requests, name='Page-reader', daemon=True,
                          args=(sock,dashboard,manager,robot,stopping,lambda:incident,handler,replies.put)).start()
 
-    for job in (forward_controls,capture,receive,notices,watch_camera):
+    for job in (forward_controls,capture,receive,notices,watch_camera,watch_coverage):
         threading.Thread(target=job,daemon=True).start()
     if onboard:
         threading.Thread(target=robot.monitor_motion, name='Reachy-mode-changes', daemon=True,

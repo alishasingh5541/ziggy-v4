@@ -230,4 +230,29 @@ class FallbackTest(unittest.TestCase):
         self.assertEqual(marks.count('waiting to retry'),2)
 
 
+class ShippedFilesTest(unittest.TestCase):
+    # These helpers are loaded only by the developer check scripts, which are not installed.
+    DEVELOPER_ONLY={'native_motion'}
+
+    def test_every_module_an_installed_file_imports_is_installed_too(self):
+        import ast
+        import bundle
+        here=Path(bundle.__file__).resolve().parent
+        shipped=set(bundle.FILES)
+        local={f.stem for f in here.glob('*.py') if not f.name.startswith('test_')}
+        missing=set()
+        for name in sorted(shipped):
+            if not name.endswith('.py'):continue
+            for node in ast.walk(ast.parse((here/name).read_text())):
+                if isinstance(node,ast.Import):wanted=[item.name for item in node.names]
+                elif isinstance(node,ast.ImportFrom) and node.module and not node.level:wanted=[node.module]
+                else:continue
+                for module in wanted:
+                    module=module.split('.')[0]
+                    if module in local and module+'.py' not in shipped and module not in self.DEVELOPER_ONLY:
+                        missing.add((name,module+'.py'))
+        self.assertEqual(missing,set())
+        for name in shipped:self.assertTrue((here/name).is_file(),name)
+
+
 if __name__=='__main__':unittest.main()
