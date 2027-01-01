@@ -36,6 +36,12 @@ def control(app, action, body):
             # local simulation is available. Never store the overheard words.
             app.safety.voice_help(None)
             return {'status':'raised'}
+    if action=='voice_okay':
+        # The model read an answer as "I'm okay". The safety controller decides.
+        heard=body['heard']
+        if type(heard) not in (float,int) or type(body['incident'])!=str:
+            raise ValueError('Invalid speech decision')
+        return {'cleared':app.safety.judged_okay(body['incident'],heard)}
     if action=='voice_reminder_detail':
         # Only what was already announced without its name, and only on request.
         return {'reminders':app.care.private_details(recent=body.get('recent') is True)}
@@ -173,7 +179,7 @@ class Dashboard:
         if action=='voice_mode':
             with self.voice_lock:
                 return self._voice_mode(body.get('quiet'),active)
-        if action=='voice_distress':
+        if action in ('voice_distress','voice_okay'):
             if self.mic_muted():return None
             event=self.request(action,body,timeout=2)
             return event.get('data') if event.get('ok') else None

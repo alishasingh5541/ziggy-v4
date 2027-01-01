@@ -166,6 +166,12 @@ def unnamed_video_on(text):
     return bool(not named and _VIDEO_ON.fullmatch(value))
 
 
+def named_request(text):
+    """True if this speaks to Ziggy by name and is not a quote or reported speech."""
+    words,named=_request(text)
+    return bool(words and named)
+
+
 def status_question(text):
     return bool(_STATUS.fullmatch(_request(text,question=True)[0]))
 
@@ -318,9 +324,10 @@ class HeardRequest:
         with self.lock:
             self.item=None
 
-    def remember(self,text,verdict,heard):
+    def remember(self,text,verdict,heard,*incident):
+        """`incident` is given when the words answer that open safety question."""
         with self.lock:
-            self.item=(hash(plain(text)),verdict,heard)
+            self.item=(hash(plain(text)),verdict,heard,*incident)
 
     def take(self,text):
         with self.lock:
@@ -357,6 +364,22 @@ def incident_status():
         return None
     from wake_recovery import state as read
     return read('session-check').get('status')
+
+
+def open_incident():
+    """The id of the safety question or alert that is open now, or None."""
+    if not os.environ.get(RUN):
+        return None
+    from wake_recovery import state as read
+    check=read('session-check')
+    return check.get('identity') if check.get('status') in ('checking','alert') else None
+
+
+def needs_judging(text):
+    """An answer during a safety check that the plain phrases do not settle."""
+    from speaking import request
+    return bool(text and len(text)<=500 and open_incident() and not direct_help(text)
+                and not reassurance(text) and not standby_command(text) and not request(text))
 
 
 def state():

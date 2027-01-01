@@ -50,6 +50,8 @@ def include_devanagari(pattern):
 # Set once by the loaded conversation model in this local speech process.
 # The STT callback handles only final, ambiguous microphone turns.
 interpret_help=None
+# The same model, for an answer to an open safety question.
+interpret_reply=None
 
 
 def filter_voice(event, retry_wake=None):
@@ -58,8 +60,9 @@ def filter_voice(event, retry_wake=None):
     final=event.tag=='transcription'
     if final:
         voice.heard_request.begin()
+    heard=time.time()
+    verdict=None
     if text and final and interpret_help and voice.needs_interpretation(text):
-        heard=time.time()
         try:
             verdict=interpret_help(text)
         except Exception as exc:
@@ -69,6 +72,19 @@ def filter_voice(event, retry_wake=None):
             voice.heard_request.remember(text,verdict,heard)
             print('LOCAL_HELP_DECISION',verdict,flush=True)
             return event
+    if text and final and verdict is None and interpret_reply and voice.needs_judging(text):
+        # Possible distress was ruled out above, or no distress word was heard.
+        # "Yeah, I just dropped my pen" is an answer, whatever its wording.
+        incident=voice.open_incident()
+        try:
+            verdict=interpret_reply(text)
+        except Exception as exc:
+            print('LOCAL_REPLY_UNAVAILABLE',type(exc).__name__,flush=True)
+            verdict='unclear'
+        print('LOCAL_REPLY_DECISION',verdict,flush=True)
+        if incident and verdict in ('okay','help'):
+            voice.heard_request.remember(text,verdict,heard,incident)
+        return event
     if voice.allow_transcript(text or '', final=final):
         return event
     if final and retry_wake and voice.recheck_wake(text or ''):

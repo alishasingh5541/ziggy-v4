@@ -191,6 +191,34 @@ class HomeActions:
         return ' '.join(say('private.detail',language,time=item['time'],label=spoken_text(item['label']))
                         for item in found)
 
+    def camera_on(self, locale, cancelled):
+        self.dialog.reset()
+        result=self.control('voice_video',{'enabled':True},cancelled)
+        return '' if cancelled() else voice.video_reply(result,locale)
+
+    def device_status(self, locale, cancelled):
+        state=self.control('voice_status',{},cancelled)
+        return '' if cancelled() else voice.status_reply(state,locale)
+
+    def device(self, action, question, cancelled):
+        """Carry out what the model understood. The rules are the same as for the
+        plain phrases: the camera needs the name, and every reply is a fixed one
+        that reports what really happened.
+        """
+        if cancelled() or not action or self.checking or voice.state():
+            return None
+        locale=voice.language(question)
+        if action=='camera_on':
+            return (self.camera_on(locale,cancelled) if voice.named_request(question)
+                    else voice.video_hint(locale))
+        if action=='status':
+            return self.device_status(locale,cancelled)
+        if action=='abilities':
+            return voice.abilities_reply(locale)
+        if action=='repeat':
+            return self.speak_differently(None,True,locale,cancelled)
+        return self.speak_differently(action,False,locale,cancelled)
+
     def speak_differently(self, change, again, language, cancelled):
         """Slower, louder and "say that again". Always a fixed local answer."""
         self.about_speaking=True
@@ -316,6 +344,16 @@ class HomeActions:
             if outcome=='active':
                 return voice.alert_reply(question)
             return voice.alert_reply(question,failed=True)
+        if spoken_request and spoken_request[0]=='okay':
+            self.dialog.reset()
+            self.recent_until=0
+            result=self.control('voice_okay',{'heard':spoken_request[1],'incident':spoken_request[2]},cancelled)
+            if cancelled():
+                return ''
+            if (result or {}).get('cleared'):
+                self.checking=None
+                return say('glad',voice.language(question))
+            # Not accepted. The open question or alert goes on, below.
         if voice.incident_status()=='alert' and not voice.reassurance(question):
             # A follow-up can be hard to transcribe. Always report the actual
             # state of an open simulation before returning to ordinary chat.
@@ -370,15 +408,12 @@ class HomeActions:
             return ''
         locale=voice.language(question)
         if voice.video_on_command(question):
-            self.dialog.reset()
-            result=self.control('voice_video',{'enabled':True},cancelled)
-            return '' if cancelled() else voice.video_reply(result,locale)
+            return self.camera_on(locale,cancelled)
         if voice.unnamed_video_on(question):
             # Nothing was turned on. Say how to ask.
             return voice.video_hint(locale)
         if voice.status_question(question):
-            state=self.control('voice_status',{},cancelled)
-            return '' if cancelled() else voice.status_reply(state,locale)
+            return self.device_status(locale,cancelled)
         if voice.abilities_question(question):
             return voice.abilities_reply(locale)
         if blocked := medication_guard(question):

@@ -104,7 +104,7 @@ def main():
 
     from speech_to_speech.TTS import qwen3_tts_handler
     from local_questions import PublicQuestions, last_question
-    from intent_router import choose, public_fields, referred_object
+    from intent_router import choose, device_request, public_fields, referred_object
     from page_reader import read_page
     from room_search import describe_room
     from home_actions import HomeActions, spoken_text
@@ -183,7 +183,7 @@ def main():
             # Reuse this one loaded Gemma. Serialize with local speech and
             # model work on Metal. The visual observer is a separate process.
             import speech_options
-            from intent_router import help_intent
+            from intent_router import help_intent, safety_reply
             from speech_to_speech.utils.mlx_lock import MLXLockContext
             def interpret(text):
                 with MLXLockContext(handler_name='Ziggy voice safety',timeout=1.2) as acquired:
@@ -191,6 +191,12 @@ def main():
                         return 'clarify'
                     return help_intent(self.model,self.processor,without_channels,text)
             speech_options.interpret_help=interpret
+            def interpret_reply(text):
+                with MLXLockContext(handler_name='Ziggy safety reply',timeout=1.2) as acquired:
+                    if not acquired:
+                        return 'unclear'
+                    return safety_reply(self.model,self.processor,without_channels,text)
+            speech_options.interpret_reply=interpret_reply
 
         def _prepare_mlx_vlm_inputs(self, prepared):
             images,prompt=super()._prepare_mlx_vlm_inputs(prepared)
@@ -257,9 +263,9 @@ def main():
                         self.public_questions.waiting=self._home.waiting
                     def cancelled():
                         return self._check_stop(gen,ctx)
-                    from voice_commands import needs_interpretation, video_on_command
+                    from voice_commands import needs_interpretation, open_incident, video_on_command
                     if (self._home.dialog.pending or about_speaking or standby_command(question) or video_on_command(question)
-                            or needs_interpretation(question)):
+                            or needs_interpretation(question) or open_incident()):
                         if not final_control_turn(self.speculative_turns,ctx,cancelled):
                             ctx.cancelled=True
                             return
@@ -288,6 +294,13 @@ def main():
                                          language_detector.detect_language_of(question)==Language.SPANISH)
                                 reply=self._home.answer(question,cancelled,room=route,
                                                         room_locale='es_ES' if spanish else 'en_US')
+                            elif route=='device':
+                                action=device_request(self.model,self.processor,without_channels,question,cancelled)
+                                # It changes something, so only the final words count.
+                                if action and not final_control_turn(self.speculative_turns,ctx,cancelled):
+                                    ctx.cancelled=True
+                                    return
+                                reply=self._home.device(action,question,cancelled)
                             elif route=='schedule_change':
                                 reply=self._home.answer(question,cancelled,edit_reminder=True)
                             elif route=='medication':

@@ -159,6 +159,37 @@ def change_volume(api, change):
     return {'result': 'changed', 'volume': int(wanted)}
 
 
+def guard_volume_tool(tool):
+    """Keep Ziggy's two rules on the volume tool that Reachy's own app gives the model.
+
+    Fall checks and calls for help need a speaker that can be heard and a
+    microphone that hears. The tool itself still does the work.
+    """
+    if getattr(tool, 'ziggy_guard', False):
+        return
+    original = tool.__call__
+
+    async def guarded(self, deps, **kwargs):
+        level = kwargs.get('level')
+        if level is None:
+            return await original(self, deps, **kwargs)
+        if str(kwargs.get('device') or 'speaker') != 'speaker':
+            return {'error': 'The microphone stays as it is, so that calls for help are heard.'}
+        try:
+            low = int(level) < VOLUME_FLOOR
+        except (TypeError, ValueError):
+            return await original(self, deps, **kwargs)
+        if not low:
+            return await original(self, deps, **kwargs)
+        result = await original(self, deps, **{**kwargs, 'level': VOLUME_FLOOR})
+        if 'error' not in result:
+            result = {**result, 'note': f'{VOLUME_FLOOR} is the quietest allowed, so that fall checks can be heard.'}
+        return result
+
+    tool.__call__ = guarded
+    tool.ziggy_guard = True
+
+
 class LastSaid:
     """The latest sentence spoken, in memory only, for "say that again"."""
     def __init__(self, clock=time.time):

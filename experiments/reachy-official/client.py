@@ -30,6 +30,7 @@ def companion_instructions():
         "Use the camera when asked to look. Only use gestures when they fit the request. "
         "Never claim to walk, touch, retrieve an object or contact anyone. "
         "You can read and schedule one-time and repeating reminders. Changes require spoken confirmation. Never invent a successful change. "
+        "Never say you changed your camera, voice or volume unless a tool did it. "
         "Do not give personal medical, tax or financial advice. Never suggest a drug, dose, "
         "or taking a scheduled medication for a symptom. Refer medication decisions to a "
         "clinician or pharmacist. Only read saved reminders on an explicit schedule request."
@@ -76,6 +77,9 @@ def configure(instance, silero):
     names = [t for t in read_profile_default_tool_names(PROFILE) if '__' not in t]
     write_profile_tool_override(PROFILE, names, instance)
     initialize_tools(instance, force=True)
+    from reachy_mini_conversation_app.tools.volume_control import VolumeControl
+    from speaking import guard_volume_tool
+    guard_volume_tool(VolumeControl)
     if any('__' in spec['name'] for spec in get_tool_specs()):
         raise RuntimeError('Unexpected external tool')
     print("LOCAL_PROFILE_READY", flush=True)

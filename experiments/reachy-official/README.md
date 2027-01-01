@@ -25,6 +25,17 @@ Wake recovery keeps the current session's mute, monitoring and following choices
 - **How Ziggy speaks.** “Slower”, “faster”, “normal speed”, “louder”, “quieter” and “say that again” work without a name. The pace is kept across restarts. The robot keeps its own volume, and “quieter” stops at 40 out of 100.
 - **Private reminders.** Say “Set a private reminder to …” or “Make the pharmacy reminder private”, or tick Private in the dashboard. Ziggy then says only “you have a reminder”. Ask “Ziggy, what's my reminder?” within an hour to hear it. “What are my reminders?” still reads everything aloud. A version of Ziggy from before this feature cannot load a profile that holds a private reminder.
 
+### Who decides what
+
+The models say what was meant or seen. Python decides what may happen and carries it out.
+
+- **Answers to “Are you okay?”** Plain phrases and calls for help are matched at once. Gemma reads any other answer. Python accepts its “okay” only within 30 seconds of a question that was played, never after a request for help, and still asks again if the person stays down.
+- **Whether someone is still down.** The vision model reports posture and surface with each review. Python keeps the timing. It reads the model's sentence for words only if those two answers are missing.
+- **Requests about Ziggy.** Gemma picks one fixed action: camera on, status, abilities, pace, volume or repeat. Turning the camera on still needs the name, and the reply reports what really happened.
+- **Volume.** Reachy's own volume tool stays available to Gemma, no lower than 40 and never for the microphone.
+
+Check the installed Gemma on sample phrases with `.venv/bin/python -Bs check_understanding.py`. Close the live session first.
+
 ### Medication questions
 
 Ask “What are my reminders?” to hear upcoming one-time and repeating reminders. “What are my daily reminders?” selects only daily entries. To add a reminder, say “Remind me to return the books tomorrow at seven PM.” Listen to the proposed time, date and task and confirm one edit at a time. The [V2 home trial](../../NATIVEZIGGY-V2.md) lists the available schedules.
