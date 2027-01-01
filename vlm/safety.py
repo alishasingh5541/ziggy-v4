@@ -170,6 +170,11 @@ ALERT_QUIET = 600    # continuous ordinary reviews before an unanswered alert st
 SOFT_QUIET = 120     # the same for an unanswered soft check-in
 UNSEEN_LIMIT = 3600  # no usable review for this long, such as video off or a blocked view
 
+# The language model may read an answer that is not one of the plain sentences in
+# explicit_reply. It only says what was meant. Whether that may close the check
+# is decided in judged_okay, and it counts only this soon after a question.
+ANSWER_WITHIN = 30
+
 # Any voice in the room can say "I'm okay". One answer therefore closes the
 # question but not the matter. While the person stays down, Ziggy asks again:
 # once shortly after the answer, then after 10 minutes, then every 20.
@@ -391,7 +396,9 @@ class SafetyController:
             if i and i['id']==identity and i['announcement_id']==announcement_id and i['state']!='resolved':
                 if i['announcement'] is not None:
                     i.pop('processing_until',None)
-                    i.update(announcement=None,delivery_deadline=None,deadline=self.clock()+10 if i.get('awaiting_response') else None)
+                    i.update(announcement=None,delivery_deadline=None,asked_at=self.clock(),
+                             deadline=self.clock()+10 if i.get('awaiting_response') else None)
+                    i.setdefault('first_asked_at',i['asked_at'])
                     if i['state']=='alert' and not i.get('awaiting_response'):
                         i['repeat_at']=self.clock()+self._repeat_interval(i)
                     self.record({'event':'checkin_interrupted' if interrupted else 'checkin_delivered',
@@ -452,6 +459,30 @@ class SafetyController:
                 return None
             self.respond(identity,outcome,source='spoken',transcript=text,clear_through=through)
             return i['announcement_id']
+
+    def judged_okay(self, identity, heard):
+        """The model read a spoken answer as "I'm okay". True if it closes the check.
+
+        The model judges the words. These rules are about the situation: the
+        answer must follow a question that was actually played, it must be newer
+        than the latest concern on camera, and someone who asked for help has to
+        say plainly that they are okay. RECHECKS still asks again afterwards if
+        the person stays down. The words themselves are never stored.
+        """
+        with self.lock:
+            i=self.snapshot()['incident']
+            if not i or i['id']!=identity or i['state']=='resolved':
+                return False
+            asked=i.get('asked_at')
+            # The question can be moving from one attempt to the next, or to an
+            # alert, while the model is still reading. Only the moment of speech counts.
+            if (asked is None or not 0<=self.clock()-heard<8
+                    or not i.get('first_asked_at',asked)<=heard<=asked+ANSWER_WITHIN
+                    or i.get('reason')=='Person requests help'
+                    or heard<i.get('latest_concern',i['end'])):
+                return False
+            self.respond(identity,'okay',source='spoken, read by model',clear_through=heard)
+            return True
 
     def voice_help(self, text):
         """Direct spoken request. No visual detection or external dispatch is inferred."""

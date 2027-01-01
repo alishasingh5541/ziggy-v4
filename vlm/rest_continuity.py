@@ -244,12 +244,31 @@ def position(obs):
     return 'unknown',None
 
 
+def stated_position(obs):
+    """The same answer from the posture and surface the vision model reported."""
+    support=obs.surface if obs.surface in ('floor','bed','seat') else None
+    if obs.posture=='standing':
+        return 'up',None
+    if obs.posture=='lying' and support=='floor' and obs.person_down is False:
+        return None,None  # It contradicts itself. Wait for the next review.
+    if obs.posture in ('lying','slumped') or (obs.posture in ('sitting','kneeling') and support=='floor'):
+        return 'down',support
+    if obs.posture=='sitting' and support:
+        return 'up',support
+    return None,None
+
+
 def down_or_up(obs):
     """(posture, support) for SafetyController.see. Any doubt is (None, None).
+
+    The vision model says where the person is. Reading its sentence for words
+    is only for a review that left those two answers out.
 
     A helper standing beside a person on the floor must not read as that
     person getting up, so the explicit person_down answer is looked at first.
     """
+    if obs.person_down is not True and obs.action!='view_uncertain' and obs.posture and obs.surface:
+        return stated_position(obs)
     text=obs.observation
     others=re.search(r'\b(?:another|others?|second|two|people|persons|helper|visitor|someone)\b',text,re.I)
     if obs.person_down is True:

@@ -215,3 +215,46 @@ def test_an_answer_to_a_recheck_is_not_followed_at_once_by_another_check(room):
 ])
 def test_what_counts_as_down(text,down,expected):
     assert down_or_up(floor(action='monitor',person_down=down,observation=text))==expected
+
+
+@pytest.mark.parametrize('posture,surface,down,expected',[
+    ('sitting','floor',False,('down','floor')),
+    ('kneeling','floor',False,('down','floor')),
+    ('lying','floor',True,('down','floor')),
+    ('lying','bed',False,('down','bed')),
+    ('slumped','seat',False,('down','seat')),
+    ('lying','unclear',None,('down',None)),
+    ('sitting','seat',False,('up','seat')),
+    ('standing','none',False,('up',None)),
+    ('nobody','none',False,(None,None)),
+    ('unclear','floor',False,(None,None)),
+    ('sitting','unclear',False,(None,None)),
+    ('lying','floor',False,(None,None)),  # it contradicts itself
+])
+def test_the_vision_model_says_where_the_person_is(posture,surface,down,expected):
+    """Whatever words its sentence uses."""
+    said=floor(action='monitor',person_down=down,posture=posture,surface=surface,
+               observation='Person is propped against the wall, legs out, on the tiles.')
+    assert down_or_up(said)==expected
+
+
+def test_a_clear_down_answer_wins_over_the_reported_position():
+    assert down_or_up(floor(person_down=True,posture='standing',surface='none'))==('down','floor')
+    assert down_or_up(standing(action='view_uncertain',posture='standing',surface='none'))==(None,None)
+
+
+def test_someone_propped_against_a_wall_is_asked_again(room):
+    c,advance=room
+    ask(c)
+    propped=standing(posture='sitting',surface='floor',
+                     observation='Person is propped against the wall, legs out, on the tiles.')
+    assert until_asked(c,advance,propped,100)==60
+
+
+def test_an_odd_or_missing_position_never_costs_the_fall_decision():
+    import cosmos_safety
+    base='"person_down":true,"loss_of_support":true,"observation":"A person fell.","kind":"fall","action":"check_in","relation":"unknown","new_event":true'
+    for extra in ('',',"posture":"sprawled","surface":7',',"posture":"Lying","surface":"floor"'):
+        said=cosmos_safety.parse('{'+base+extra+'}')
+        assert said.action=='check_in' and down_or_up(said)==('down','floor')
+    assert (said.posture,said.surface)==('lying','floor')

@@ -31,7 +31,13 @@ person, or uncertainty requires new_event=true. Without acknowledgment use unkno
 Return ONLY JSON in this order: person_down (boolean), loss_of_support (boolean),
 observation (one short sentence, maximum 25 words, describing change and FINAL posture),
 kind (fall, environment, interaction or other), action (monitor, soft, check_in, alert or
-view_uncertain), relation (same, distinct or unknown), new_event (boolean).
+view_uncertain), relation (same, distinct or unknown), new_event (boolean), posture
+(standing, sitting, kneeling, lying, slumped, nobody or unclear), surface (floor, bed, seat,
+none or unclear).
+posture and surface describe the LAST image only. Surface is what holds the body's weight:
+floor includes tiles, rugs, mats and the ground, seat includes chairs, sofas and wheelchairs.
+Someone propped against a wall or furniture with their legs on the floor is sitting, floor.
+On hands and knees is kneeling, floor. With several people, describe the one lowest down.
 Use current images only; never copy an earlier incident description."""
 
 
@@ -45,6 +51,10 @@ class Observation(BaseModel):
     new_event: bool = True
     person_down: bool | None = None
     loss_of_support: bool | None = None
+    # Where the person ends up, in the model's own words for it. None when the
+    # model left it out or used another word. Never changes the safety action.
+    posture: Literal['standing', 'sitting', 'kneeling', 'lying', 'slumped', 'nobody', 'unclear'] | None = None
+    surface: Literal['floor', 'bed', 'seat', 'none', 'unclear'] | None = None
     # Optional and scoped to an already acknowledged episode. Ambiguity
     # must never prevent a normal hazard decision from being processed.
     recovery: bool = False
@@ -53,6 +63,15 @@ class Observation(BaseModel):
     @classmethod
     def explicit_recovery(cls, value):
         return value is True
+
+    @field_validator('posture', 'surface', mode='before')
+    @classmethod
+    def known_position(cls, value, info):
+        # An unexpected word must not discard the fall decision beside it.
+        known = {'posture': ('standing', 'sitting', 'kneeling', 'lying', 'slumped', 'nobody', 'unclear'),
+                 'surface': ('floor', 'bed', 'seat', 'none', 'unclear')}[info.field_name]
+        value = value.strip().lower() if isinstance(value, str) else None
+        return value if value in known else None
 
     @field_validator('person_down', 'loss_of_support', mode='before')
     @classmethod
@@ -203,7 +222,7 @@ def retry_if_input_echo(messages, text):
         '\nThe JSON above is input context only. Inspect the images now. '
         'Do not copy the frame list or the previous response. Return only your '
         'visual decision as a JSON object, starting with person_down, then '
-        'loss_of_support, observation, kind, action, relation and new_event.')
+        'loss_of_support, observation, kind, action, relation, new_event, posture and surface.')
     return [*messages[:-1],retry]
 
 

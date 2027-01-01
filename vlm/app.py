@@ -1056,7 +1056,7 @@ def safety_worker(frames=None, reply=None):
                 messages[-1]['content']+=(
                     '\nThe timestamps are input only. Return the visual decision now. '
                     'Start the JSON object with person_down, then loss_of_support, '
-                    'observation, kind, action, relation and new_event. Include recovery if requested.')
+                    'observation, kind, action, relation, new_event, posture and surface. Include recovery if requested.')
             views = [getattr(frame, 'camera_view', 'front') for frame in usable]
             if len(set(views)) > 1 or 'moving' in views:
                 messages[0]=dict(messages[0])
@@ -1095,7 +1095,8 @@ def safety_worker(frames=None, reply=None):
                 observation=cosmos_safety.parse(text)
                 trace.update(observation=observation.observation,final_action=observation.action,
                              recovery=observation.recovery,
-                             visual_facts={'person_down':observation.person_down,'loss_of_support':observation.loss_of_support})
+                             visual_facts={'person_down':observation.person_down,'loss_of_support':observation.loss_of_support,
+                                           'posture':observation.posture,'surface':observation.surface})
                 # Safety action is applied before optional history I/O. No second model gate.
                 # Speech can resolve an incident while frames wait for the GPU.
                 # Never attribute another incident's answer to this batch.
